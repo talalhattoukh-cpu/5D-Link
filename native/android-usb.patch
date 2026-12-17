@@ -1,0 +1,545 @@
+--- a/libgphoto2_port/libusb1/libusb1.c
++++ b/libgphoto2_port/libusb1/libusb1.c
+@@ -117,6 +117,9 @@
+ #define INTERRUPT_BUFFER_SIZE 256
+ 
+ struct _GPPortPrivateLibrary {
++#ifdef __ANDROID__
++	libusb_device_handle *android_handle;
++#endif
+ 	libusb_context *ctx;
+ 	libusb_device *d;
+ 	libusb_device_handle *dh;
+@@ -126,6 +129,9 @@
+ 	int altsetting;
+ 
+ 	int detached;
++#ifdef __ANDROID__
++	int closing;
++#endif
+ 
+ 	time_t				devslastchecked;
+ 	int				nrofdevs;
+@@ -151,7 +157,46 @@
+ 
+ 
+ static ssize_t
+-load_devicelist (GPPortPrivateLibrary *pl) {
++load_devicelist (GPPort *port) {
++	GPPortPrivateLibrary *pl = port->pl;
++#ifdef __ANDROID__
++	int fd, consumed = 0;
++	int ret;
++
++	if (pl->nrofdevs)
++		return pl->nrofdevs;
++	if (sscanf(port->settings.usb.port, "usb:fd=%d%n", &fd, &consumed) != 1 ||
++	    fd < 0 || port->settings.usb.port[consumed] != '\0')
++		return GP_ERROR_BAD_PARAMETERS;
++
++	/* Android owns the authorized fd. libusb borrows it until port exit. */
++	if (!pl->android_handle) {
++		ret = LOG_ON_LIBUSB_E(libusb_wrap_sys_device(pl->ctx, fd, &pl->android_handle));
++		if (ret < 0)
++			return translate_libusb_error(ret, GP_ERROR_IO);
++		GP_LOG_D("Wrapped Android USB Host descriptor");
++	}
++
++	pl->devs = calloc(2, sizeof(*pl->devs));
++	pl->descs = calloc(1, sizeof(*pl->descs));
++	if (!pl->devs || !pl->descs) {
++		free(pl->devs);
++		free(pl->descs);
++		pl->devs = NULL;
++		pl->descs = NULL;
++		return GP_ERROR_NO_MEMORY;
++	}
++	pl->devs[0] = libusb_ref_device(libusb_get_device(pl->android_handle));
++	ret = LOG_ON_LIBUSB_E(libusb_get_device_descriptor(pl->devs[0], pl->descs));
++	if (ret < 0) {
++		libusb_free_device_list(pl->devs, 1);
++		free(pl->descs);
++		pl->devs = NULL;
++		pl->descs = NULL;
++		return translate_libusb_error(ret, GP_ERROR_IO);
++	}
++	return pl->nrofdevs = 1;
++#else
+ 	time_t	xtime;
+ 
+ 	time(&xtime);
+@@ -173,12 +218,22 @@
+ 	}
+ 	time (&pl->devslastchecked);
+ 	return pl->nrofdevs;
++#endif
+ }
+ 
+ int
+ gp_port_library_list (GPPortInfoList *list)
+ {
+ 	GPPortInfo	info;
++#ifdef __ANDROID__
++	/* USB enumeration and permission are handled by UsbManager. */
++	C_GP (gp_port_info_new (&info));
++	gp_port_info_set_type(info, GP_PORT_USB);
++	gp_port_info_set_name(info, "");
++	gp_port_info_set_path(info, "^usb:fd=[0-9][0-9]*$");
++	gp_port_info_list_append(list, info);
++	return GP_OK;
++#else
+ 	int		nrofdevices = 0;
+ 	int		d, i, i1, i2, unknownint;
+ 	libusb_context	*ctx;
+@@ -324,6 +379,7 @@
+ 		C_GP (gp_port_info_list_append (list, info));
+ 	}
+ 	return (GP_OK);
++#endif
+ }
+ 
+ static int gp_libusb1_init (GPPort *port)
+@@ -333,7 +389,14 @@
+ 
+ 	port->pl->config = port->pl->interface = port->pl->altsetting = -1;
+ 
++#ifdef __ANDROID__
++	const struct libusb_init_option options[] = {
++		{ .option = LIBUSB_OPTION_NO_DEVICE_DISCOVERY, .value.ival = 1 }
++	};
++	if (LOG_ON_LIBUSB_E(libusb_init_context(&port->pl->ctx, options, 1))) {
++#else
+ 	if (LOG_ON_LIBUSB_E (libusb_init (&port->pl->ctx))) {
++#endif
+ 		free (port->pl);
+ 		port->pl = NULL;
+ 		return GP_ERROR_IO;
+@@ -347,6 +410,8 @@
+ #endif
+ 	return GP_OK;
+ }
++
++static int gp_libusb1_close (GPPort *port);
+ 
+ static int
+ gp_libusb1_exit (GPPort *port)
+@@ -356,8 +421,15 @@
+ #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+ 		if (port->pl->logfd >=0 ) close (port->pl->logfd);
+ #endif
+-		if (port->pl->nrofdevs)
++#ifdef __ANDROID__
++		gp_libusb1_close(port);
++#endif
++		if (port->pl->nrofdevs > 0)
+ 			libusb_free_device_list (port->pl->devs, 1);
++#ifdef __ANDROID__
++		if (port->pl->android_handle)
++			libusb_close(port->pl->android_handle);
++#endif
+ 		libusb_exit (port->pl->ctx);
+ 		free (port->pl);
+ 		port->pl = NULL;
+@@ -380,7 +452,11 @@
+ 		C_PARAMS (port->pl->d);
+ 	}
+ 
++	#ifdef __ANDROID__
++	port->pl->dh = port->pl->android_handle;
++#else
+ 	C_LIBUSB (libusb_open (port->pl->d, &port->pl->dh), GP_ERROR_IO);
++#endif
+ 	if (!port->pl->dh) {
+ 		int saved_errno = errno;
+ 		gp_port_set_error (port, _("Could not open USB device (%s)."),
+@@ -431,12 +507,28 @@
+ #endif
+ #endif
+ 				   "sdc2xx, stv680, spca50x");
++#ifdef __ANDROID__
++		if (port->pl->detached)
++			LOG_ON_LIBUSB_E(libusb_attach_kernel_driver(port->pl->dh, port->settings.usb.interface));
++		port->pl->detached = 0;
++		port->pl->dh = NULL;
++#endif
+ 		return GP_ERROR_IO_USB_CLAIM;
+ 	}
+ 
++#ifdef __ANDROID__
++	GP_LOG_D("Claimed Android USB interface %d", port->settings.usb.interface);
++	port->pl->interface = port->settings.usb.interface;
++	port->pl->config = port->settings.usb.config;
++	port->pl->altsetting = port->settings.usb.altsetting;
++#endif
+ 	ret = gp_libusb1_queue_interrupt_urbs (port);
+-	if (ret)
++	if (ret) {
++#ifdef __ANDROID__
++		gp_libusb1_close(port);
++#endif
+ 		return ret;
++	}
+ 
+ 	return GP_OK;
+ }
+@@ -444,7 +536,10 @@
+ static int
+ _close_async_interrupts(GPPort *port)
+ {
+-	unsigned int i, haveone;
++	unsigned int i;
++#ifndef __ANDROID__
++	unsigned int haveone;
++#endif
+ 	struct timeval tv;
+ 
+ 	C_PARAMS (port);
+@@ -452,6 +547,9 @@
+ 	if (port->pl->dh == NULL)
+ 		return GP_OK;
+ 
++#ifdef __ANDROID__
++	port->pl->closing = 1;
++#endif
+ 	/* Catch up on pending ones */
+ 	tv.tv_sec = 0;
+ 	tv.tv_usec = 1000;
+@@ -463,13 +561,23 @@
+ 			/* this happens if the transfer is completed for instance, but not reaped. we cannot cancel it. */
+ 			if (LOG_ON_LIBUSB_E(libusb_cancel_transfer(port->pl->transfers[i])) < 0) {
+ 				/* do not libusb_free_transfer (port->pl->transfers[i]); causes crashes */
++#ifndef __ANDROID__
+ 				port->pl->transfers[i] = NULL;
++#endif
+ 			}
+ 		}
+ 	}
+ 	tv.tv_sec = 0;
+ 	tv.tv_usec = 0;
+ 	LOG_ON_LIBUSB_E (libusb_handle_events_timeout(port->pl->ctx, &tv));
++#ifdef __ANDROID__
++	while (port->pl->nrofactiveinttransfers > 0) {
++		tv.tv_sec = 0;
++		tv.tv_usec = 50000;
++		LOG_ON_LIBUSB_E(libusb_handle_events_timeout(port->pl->ctx, &tv));
++	}
++	port->pl->closing = 0;
++#else
+ 	/* Do just one round ... this should be sufficient and avoids endless loops. */
+ 	haveone = 0;
+ 	for (i = 0; i < sizeof(port->pl->transfers)/sizeof(port->pl->transfers[0]); i++) {
+@@ -480,6 +588,7 @@
+ 	}
+ 	if (haveone)
+ 		LOG_ON_LIBUSB_E (libusb_handle_events(port->pl->ctx));
++#endif
+ 	return GP_OK;
+ }
+ 
+@@ -499,7 +608,9 @@
+ 		gp_port_set_error (port, _("Could not release interface %d (%s)."),
+ 				   port->settings.usb.interface,
+ 				   strerror(saved_errno));
++#ifndef __ANDROID__
+ 		return GP_ERROR_IO;
++#endif
+ 	}
+ 
+ #if 0
+@@ -522,7 +633,10 @@
+ 			gp_port_set_error (port, _("Could not reattach kernel driver of camera device."));
+ 	}
+ 
++#ifndef __ANDROID__
+ 	libusb_close (port->pl->dh);
++#endif
++	port->pl->detached = 0;
+ 
+ 	struct _PrivateIrqCompleted *irq_iter;
+ 	struct _PrivateIrqCompleted *irq_next;
+@@ -621,6 +735,19 @@
+ 	int ret;
+ 
+ 	GP_LOG_D("%p with status %d", transfer, transfer->status);
++#ifdef __ANDROID__
++	if (pl->closing) {
++		for (i = 0; i < NB_INTERRUPT_TRANSFERS; i++) {
++			if (pl->transfers[i] == transfer) {
++				pl->transfers[i] = NULL;
++				pl->nrofactiveinttransfers--;
++				libusb_free_transfer(transfer);
++				return;
++			}
++		}
++		return;
++	}
++#endif
+ 
+ 	if ((transfer->status != LIBUSB_TRANSFER_CANCELLED) &&
+ 		(transfer->status != LIBUSB_TRANSFER_TIMED_OUT)
+@@ -674,6 +801,15 @@
+ 	ret = LOG_ON_LIBUSB_E(libusb_submit_transfer (transfer));
+ 	if (ret < LIBUSB_SUCCESS) {
+ 		pl->nrofactiveinttransfers--;
++#ifdef __ANDROID__
++		for (i = 0; i < NB_INTERRUPT_TRANSFERS; i++) {
++			if (pl->transfers[i] == transfer) {
++				pl->transfers[i] = NULL;
++				libusb_free_transfer(transfer);
++				break;
++			}
++		}
++#endif
+ 	}
+ 	return;
+ }
+@@ -1070,7 +1206,11 @@
+ 	C_PARAMS (s && (s[1] != '\0'));
+ 	C_PARAMS (sscanf (s+1, "%d,%d", &busnr, &devnr) == 2); /* usb:%d,%d */
+ 
+-	pl->nrofdevs = load_devicelist (port->pl);
++	if (!pl)
++		return GP_ERROR_IO;
++	int device_count = load_devicelist(port);
++	if (device_count < 0)
++		return device_count;
+ 
+ 	for (d = 0; d < pl->nrofdevs; d++) {
+ 		struct libusb_config_descriptor *confdesc;
+@@ -1152,7 +1292,11 @@
+ 		return GP_ERROR_BAD_PARAMETERS;
+ 	}
+ 
+-	pl->nrofdevs = load_devicelist (port->pl);
++	if (!pl)
++		return GP_ERROR_IO;
++	int device_count = load_devicelist(port);
++	if (device_count < 0)
++		return device_count;
+ 
+ 	for (d = 0; d < pl->nrofdevs; d++) {
+ 		struct libusb_config_descriptor *confdesc;
+@@ -1442,7 +1586,11 @@
+ 	 */
+ 	C_PARAMS (class);
+ 
+-	pl->nrofdevs = load_devicelist (port->pl);
++	if (!pl)
++		return GP_ERROR_IO;
++	int device_count = load_devicelist(port);
++	if (device_count < 0)
++		return device_count;
+ 	for (d = 0; d < pl->nrofdevs; d++) {
+ 		struct libusb_config_descriptor *confdesc;
+ 		int i, ret, config = -1, interface = -1, altsetting = -1;
+--- a/libgphoto2/gphoto2-camera.c
++++ b/libgphoto2/gphoto2-camera.c
+@@ -763,6 +763,10 @@
+ 				"port prior to initialization of the camera."));
+ 			return (GP_ERROR_UNKNOWN_PORT);
+ 		case GP_PORT_USB:
++#ifdef __ANDROID__
++			CRS (camera, gp_port_usb_find_device (camera->port,
++				camera->pc->a.usb_vendor, camera->pc->a.usb_product), context);
++#else
+ 			if (gp_port_usb_find_device (camera->port,
+ 					camera->pc->a.usb_vendor,
+ 					camera->pc->a.usb_product) != GP_OK) {
+@@ -772,6 +776,7 @@
+ 					camera->pc->a.usb_subclass,
+ 					camera->pc->a.usb_protocol), context);
+ 					}
++#endif
+ 			break;
+ 		default:
+ 			break;
+--- a/libgphoto2/Makefile.in
++++ b/libgphoto2/Makefile.in
+@@ -522,8 +522,7 @@
+ 	$(top_srcdir)/gphoto2/gphoto2-version.h
+ # endif
+ libgphoto2_la_LDFLAGS = -no-undefined -export-symbols \
+-	$(srcdir)/libgphoto2.sym -version-info \
+-	@LIBGPHOTO2_VERSION_INFO@ $(am__empty)
++	$(srcdir)/libgphoto2.sym -avoid-version $(am__empty)
+ libgphoto2_la_LIBADD = $(top_builddir)/libgphoto2_port/libgphoto2_port/libgphoto2_port.la \
+ 	$(LIBLTDL) $(LIBEXIF_LIBS) -lm $(INTLLIBS)
+ libgphoto2_la_SOURCES = gphoto2-abilities-list.c ahd_bayer.c bayer.c \
+--- a/libgphoto2_port/libgphoto2_port/Makefile.in
++++ b/libgphoto2_port/libgphoto2_port/Makefile.in
+@@ -464,7 +464,7 @@
+ # libgphoto2_port_la_DEPENDENCIES += $(srcdir)/libgphoto2_port.sym
+ # libgphoto2_port_la_LDFLAGS      += -export-symbols $(srcdir)/libgphoto2_port.sym
+ libgphoto2_port_la_LDFLAGS = -no-undefined $(am__append_2) \
+-	-version-info @LIBGPHOTO2_PORT_VERSION_INFO@
++	-avoid-version
+ libgphoto2_port_la_LIBADD = $(LIBLTDL) $(INTLLIBS)
+ libgphoto2_port_la_SOURCES = gphoto2-port-info-list.c \
+ 	gphoto2-port-info.h gphoto2-port-locking.c gphoto2-port-log.c \
+--- a/camlibs/canon/library.c
++++ b/camlibs/canon/library.c
+@@ -530,6 +530,8 @@
+ 
+ 	if (camera->pl) {
+ 		canon_int_switch_camera_off (camera, context);
++		free (camera->pl->directory_state);
++		free (camera->pl->cached_drive);
+ 		free (camera->pl);
+ 		camera->pl = NULL;
+ 	}
+--- a/camlibs/canon/usb.c
++++ b/camlibs/canon/usb.c
+@@ -946,10 +946,15 @@
+ 	case 0x0e: {
+ 		CameraFilePath *path;
+ 		*eventtype = GP_EVENT_FILE_ADDED;
+-		*eventdata = path = malloc(sizeof(CameraFilePath));
++		path = calloc(1, sizeof(CameraFilePath));
++		if (!path)
++			return GP_ERROR_NO_MEMORY;
+ 		status = canon_usb_list_all_dirs ( camera, &final_state, &final_state_len, context );
+-		if (status < GP_OK)
++		if (status < GP_OK) {
++			free(path);
+ 			return status;
++		}
++		*eventdata = path;
+ 		/* Find new file name in camera directory */
+ 		canon_int_find_new_image ( camera, camera->pl->directory_state, camera->pl->directory_state_length, final_state, final_state_len, path );
+ 		if (path->folder[0] != '/') {
+--- a/camlibs/ptp2/library.c
++++ b/camlibs/ptp2/library.c
+@@ -8155,6 +8155,12 @@
+ 	GP_LOG_D ("folder_list_func(%s)", folder);
+ 	/* add storage pseudofolders in root folder */
+ 	if (!strcmp(folder, "/")) {
++#ifdef __ANDROID__
++		/* A root refresh begins a new scan. Re-read directory membership so
++		 * the EOS 5D's CF polling can work without ObjectAdded events. */
++		for (i = 0; i < params->nrofobjects; i++)
++			params->objects[i].flags &= ~PTPOBJECT_DIRECTORY_LOADED;
++#endif
+ 		/* use the cached storageids. they should be valid after camera_init */
+ 		if (ptp_operation_issupported(params,PTP_OC_GetStorageIDs)) {
+ 			char fname[PTP_MAXSTRLEN];
+@@ -8197,7 +8203,11 @@
+ 	find_folder_handle (params,folder,storage,handler);
+ 
+ 	/* list this directory */
++#ifdef __ANDROID__
++	C_PTP_REP (ptp_list_folder(params, storage, handler ? handler : PTP_HANDLER_SPECIAL));
++#else
+ 	C_PTP_REP (ptp_list_folder (params, storage, handler));
++#endif
+ 
+         GP_LOG_D ("after list folder (storage=0x%08x, handler=0x08%x)", storage, handler);
+ 
+--- a/libgphoto2/gphoto2-setting.c
++++ b/libgphoto2/gphoto2-setting.c
+@@ -168,6 +168,19 @@
+ 	return (GP_OK);
+ }
+ 
++#ifndef WIN32
++static const char *
++gphoto_settings_home(void)
++{
++#ifdef __ANDROID__
++	const char *path = getenv("GPHOTO2_ANDROID_HOME");
++#else
++	const char *path = getenv("HOME");
++#endif
++	return path ? path : ".";
++}
++#endif
++
+ static int
+ load_settings (void)
+ {
+@@ -179,7 +192,7 @@
+ 	SHGetFolderPath(NULL, CSIDL_PROFILE, NULL, 0, buf);
+ 	strcat (buf, "\\.gphoto");
+ #else
+-	snprintf (buf, sizeof(buf), "%s/.gphoto", getenv ("HOME"));
++	snprintf (buf, sizeof(buf), "%s/.gphoto", gphoto_settings_home());
+ #endif
+ 	GP_LOG_D ("Creating gphoto config directory ('%s')", buf);
+ 	(void)gp_system_mkdir (buf);
+@@ -189,7 +202,7 @@
+ 	SHGetFolderPath(NULL, CSIDL_PROFILE, NULL, 0, buf);
+ 	strcat(buf, "\\.gphoto\\settings");
+ #else
+-	snprintf(buf, sizeof(buf), "%s/.gphoto/settings", getenv("HOME"));
++	snprintf(buf, sizeof(buf), "%s/.gphoto/settings", gphoto_settings_home());
+ #endif
+ 
+ 	if (verify_settings(buf) != GP_OK)
+@@ -236,7 +249,7 @@
+ 	SHGetFolderPath(NULL, CSIDL_PROFILE, NULL, 0, buf);
+ 	strcat(buf, "\\.gphoto\\settings");
+ #else
+-	snprintf (buf, sizeof(buf), "%s/.gphoto/settings", getenv ("HOME"));
++	snprintf (buf, sizeof(buf), "%s/.gphoto/settings", gphoto_settings_home());
+ #endif
+ 
+ 
+--- a/camlibs/canon/library.c
++++ b/camlibs/canon/library.c
+@@ -922,7 +922,11 @@
+ 
+ 		case GP_FILE_TYPE_NORMAL:
+ 			gp_file_set_mime_type (file, filename2mimetype (filename));
+-			gp_file_set_data_and_size (file, (char *)data, datalen);
++			ret = gp_file_set_data_and_size (file, (char *)data, datalen);
++			if (ret < GP_OK) {
++				free(data);
++				return ret;
++			}
+ 			break;
+ #ifdef HAVE_LIBEXIF
+ 		case GP_FILE_TYPE_EXIF:
+--- a/camlibs/canon/library.c
++++ b/camlibs/canon/library.c
+@@ -764,27 +764,21 @@
+ 			ret = canon_int_get_file (camera, canon_path, &data, &datalen,
+ 						  context);
+ 			if (ret == GP_OK) {
+-				/* 0 also marks image as downloaded */
+-				uint8_t attr = 0;
+-
+-				/* This should cover all attribute
+-				 * bits known of and reflected in
+-				 * info.file
+-				 */
+-				CameraFileInfo info;
+-
+-				gp_filesystem_get_info (fs, folder, filename, &info, context);
+-				if ((info.file.permissions & GP_FILE_PERM_DELETE) == 0)
+-					attr |= CANON_ATTR_WRITE_PROTECTED;
+-				canon_int_set_file_attributes (camera, filename,
+-							       gphoto2canonpath (camera,
+-										 folder,
+-										 context),
+-							       attr, context);
+-
+-				/* we cannot easily retrieve it except by reading the directory */
+-				if (info.file.fields & GP_FILE_INFO_MTIME)
+-					gp_file_set_mtime (file, info.file.mtime);
++				CameraFileInfo info = {0};
++
++				if (gp_filesystem_get_info (fs, folder, filename, &info, context) == GP_OK) {
++#ifndef __ANDROID__
++					/* Desktop gPhoto also marks the image as downloaded. */
++					uint8_t attr = 0;
++					if ((info.file.permissions & GP_FILE_PERM_DELETE) == 0)
++						attr |= CANON_ATTR_WRITE_PROTECTED;
++					canon_int_set_file_attributes (camera, filename,
++								       gphoto2canonpath (camera, folder, context),
++								       attr, context);
++#endif
++					if (info.file.fields & GP_FILE_INFO_MTIME)
++						gp_file_set_mtime (file, info.file.mtime);
++				}
+ 			}
+ 			break;
+ 
