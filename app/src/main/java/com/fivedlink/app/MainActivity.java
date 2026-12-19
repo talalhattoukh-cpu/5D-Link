@@ -1,52 +1,91 @@
 package com.fivedlink.app;
 
+import static com.fivedlink.app.UiStyle.*;
+
+import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.ColorSpace;
 import android.graphics.ImageDecoder;
+import android.graphics.Insets;
+import android.graphics.Matrix;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.widget.ProgressBar;
 import android.hardware.usb.UsbConfiguration;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
+import android.location.Location;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
+import android.text.format.Formatter;
+import android.util.TypedValue;
+import android.util.LruCache;
 import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class MainActivity extends Activity {
     private static final String USB_PERMISSION = "com.fivedlink.app.USB_PERMISSION";
@@ -54,33 +93,207 @@ public final class MainActivity extends Activity {
     private static final int PC_CONNECT_PID = 0x3101;
     private static final int PTP_PID = 0x3102;
     private static final int EVENT_WAIT_MS = 350;
-    private static final int CAPTURE_SETTLE_MS = 500;
+    private static final int CREATE_PHOTO_DOCUMENT = 1;
+    private static final int LOCATION_PERMISSION = 2;
+    private static final int COPY_PHOTO_FOLDER = 3;
+    private static final String GPS_GEOTAGGING = "gps_geotagging";
+    private static final int REVIEW_GAP_DP = 8;
+    private static final float DISCONNECTED_BACKDROP_SHADE = 0.44f;
+    private static final int RECENT_PHOTO_LIMIT = 5;
+    private static final long MAX_PREVIEW_PIXELS = 20_000_000L;
     private static final long MAX_JPEG_BYTES = 32L * 1024 * 1024;
-
+    private static final String ORIENTATION = "orientation";
+    private static final String[] ORIENTATION_LABELS = {"Follow phone", "Portrait", "Landscape"};
+    private static final int[] ORIENTATIONS = {ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE};
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService photoStorage = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat timestamp = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     private final StringBuilder diagnostics = new StringBuilder();
 
     private UsbManager usb;
     private UsbDevice selectedDevice;
+    private final Set<String> attemptedUsbDevices = new HashSet<>();
     private PendingIntent permissionRequest;
     private volatile int generation;
-    private final AtomicBoolean reviewRequested = new AtomicBoolean();
+    private final AtomicReference<ReviewAction> reviewRequested = new AtomicReference<>();
+    private final AtomicReference<GalleryRequest> galleryRequest = new AtomicReference<>();
+    private final AtomicReference<BatchCopy> batchCopy = new AtomicReference<>();
+    private List<String> pendingCopyPaths = Collections.emptyList();
+    private int pendingCopyGeneration;
+    private final AtomicReference<List<String>> thumbnailRequests = new AtomicReference<>(Collections.emptyList());
+    private final AtomicReference<String> thumbnailInFlight = new AtomicReference<>();
+    private final LruCache<String, Bitmap> cardThumbnails = new LruCache<>(72);
+    private final Set<String> failedThumbnails = new HashSet<>();
+    private boolean cameraThumbnailUnsupported;
+    private boolean cardOpenRequested;
+    private boolean filteredReview;
+    private volatile boolean gridOpen;
+    private String cardReviewPath;
     private volatile boolean destroyed;
+    private final List<PreviewPhoto> recentPhotos = new ArrayList<>();
+    private PreviewPhoto displayedPhoto;
+    private PreviewPhoto latestCapture;
+    private PreviewPhoto loadingPhoto;
+    private boolean loadingPhotoSuperseded;
+    private PreviewPhoto savingPhoto;
+    private SaveFormat savingFormat;
+    private boolean waitingForRaw;
+    private final AtomicReference<RawSaveRequest> rawSaveRequest = new AtomicReference<>();
+    private final Map<String, String> rawPathsByStem = new HashMap<>();
+    private boolean choosingDestination;
+    private int orientationChoice;
+    private CaptureLocation captureLocation;
+    private boolean geotaggingEnabled;
+    private boolean foreground;
+    private boolean captureSession;
+    private boolean remoteShutterInProgress;
+    private Button remoteShutterButton;
+    private Button geotaggingButton;
 
     private FrameLayout root;
-    private LinearLayout dashboard;
+    private ScrollView dashboard;
+    private FrameLayout dashboardHero;
+    private ImageView dashboardBackdrop;
+    private View dashboardBackdropShade;
+    private boolean backdropConnected;
+    private ProgressBar refreshProgress;
+    private LinearLayout dashboardColumns;
+    private LinearLayout connectionColumn;
+    private LinearLayout reviewColumn;
+    private LinearLayout photoCard;
+    private CameraGalleryView cameraGallery;
+    private final Map<String, PreviewPhoto> recentEntries = new LinkedHashMap<>();
+    private LinearLayout photoExposure;
+    private LinearLayout monitorExposure;
+    private ImageView dashboardPhoto;
+    private TextView photoTitle;
+    private TextView photoShootingMode;
+    private TextView emptyPhoto;
+    private LinearLayout diagnosticsCard;
+    private View diagnosticsBody;
+    private Button diagnosticsButton;
     private FrameLayout fullscreen;
     private TextView status;
     private TextView logView;
     private ZoomImageView preview;
     private TextView monitorStatus;
-    private Button monitorControls;
+    private TextView connectionIndicator;
+    private TextView dashboardConnection;
+    private TextView cameraCardSpace;
+    private TextView cameraBattery;
+    private LinearLayout monitorControls;
+    private boolean monitorControlsVisible;
+    private LinearLayout historyControls;
+    private TextView photoPosition;
+    private Button olderButton;
+    private Button newerButton;
+    private Button zoomButton;
+    private Button saveButton;
+    private Button pairedJpegButton;
+    private Button saveRawButton;
+    private LinearLayout rawSaveActions;
     private Button monitorButton;
     private Button reviewButton;
     private Button connectButton;
     private Button disconnectButton;
+    private Button infoButton;
+    private Button dashboardInfoButton;
+    private Button monitorBackButton;
+    private Button monitorGalleryButton;
+    private Button deleteButton;
+
+    private enum GalleryAction { LIST, OPEN, DELETE }
+    private enum SaveFormat { JPEG, RAW }
+
+    private static final class RemoteReconnect extends IOException {
+        final Set<String> previousFiles;
+        final Location captureLocation;
+
+        RemoteReconnect(IOException cause, Set<String> previousFiles, Location captureLocation) {
+            super(cause);
+            this.previousFiles = new HashSet<>(previousFiles);
+            this.captureLocation = captureLocation;
+        }
+    }
+
+    private static final class BatchCopy {
+        final int cameraSession;
+        final List<String> paths;
+        final Uri folder;
+        volatile boolean stopping;
+        int completed;
+        int copied;
+
+        BatchCopy(int cameraSession, List<String> paths, Uri folder) {
+            this.cameraSession = cameraSession;
+            this.paths = paths;
+            this.folder = folder;
+        }
+    }
+
+    private static final class RawSaveRequest {
+        final PreviewPhoto photo;
+        final String path;
+
+        RawSaveRequest(PreviewPhoto photo, String path) {
+            this.photo = photo;
+            this.path = path;
+        }
+    }
+    private enum ReviewAction { CHECK_CARD, REFRESH_DASHBOARD, REMOTE_SHUTTER }
+    private enum PreviewDestination { VIEWER, GALLERY, DASHBOARD }
+
+    private static final class GalleryRequest {
+        final GalleryAction action;
+        final String path;
+
+        GalleryRequest(GalleryAction action, String path) {
+            this.action = action;
+            this.path = path;
+        }
+    }
+
+    private static final class PreviewPhoto {
+        final File file;
+        final String name;
+        boolean saved;
+        boolean rawSaved;
+        File rawFile;
+        String rawName;
+        boolean actualPixelsAvailable;
+        boolean rawPreview;
+        boolean downloadedFromGallery;
+        PhotoMetadata metadata = PhotoMetadata.EMPTY;
+        Bitmap thumbnail;
+        PhotoHistogram histogram;
+        int width;
+        int height;
+        String cameraPath;
+        int cameraSession;
+        Location location;
+        CompletableFuture<String> address = CompletableFuture.completedFuture(null);
+
+        PreviewPhoto(File file, String name) {
+            this.file = file;
+            this.name = name;
+        }
+
+        String saveName() {
+            return rawPreview ? name.substring(0, name.length() - 4) + "_preview.jpg" : name;
+        }
+    }
+
+    private static final class DecodedPreview {
+        final Bitmap bitmap;
+        final boolean fullResolution;
+
+        DecodedPreview(Bitmap bitmap, boolean fullResolution) {
+            this.bitmap = bitmap;
+            this.fullResolution = fullResolution;
+        }
+    }
 
     private final BroadcastReceiver permissionReceiver = new BroadcastReceiver() {
         @Override
@@ -100,12 +313,19 @@ public final class MainActivity extends Activity {
         }
     };
 
-    private final BroadcastReceiver detachReceiver = new BroadcastReceiver() {
+    private final BroadcastReceiver usbAttachmentReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            UsbDevice device = usbDevice(intent);
-            if (device != null && device.equals(selectedDevice)) {
-                finishSession("Camera unplugged");
+            if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())) {
+                connectAttachedCamera();
+            } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) {
+                UsbDevice device = usbDevice(intent);
+                if (device != null) {
+                    attemptedUsbDevices.remove(device.getDeviceName());
+                    if (device.equals(selectedDevice)) {
+                        finishSession("Camera unplugged");
+                    }
+                }
             }
         }
     };
@@ -114,14 +334,23 @@ public final class MainActivity extends Activity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         usb = getSystemService(UsbManager.class);
+        captureLocation = new CaptureLocation(this);
+        geotaggingEnabled = getPreferences(MODE_PRIVATE).getBoolean(GPS_GEOTAGGING, false);
         buildDashboard();
+        updateGeotaggingButton();
+        orientationChoice = getPreferences(MODE_PRIVATE).getInt(ORIENTATION, 0);
+        if (orientationChoice < 0 || orientationChoice >= ORIENTATIONS.length) {
+            orientationChoice = 0;
+        }
+        setRequestedOrientation(ORIENTATIONS[orientationChoice]);
+        IntentFilter usbAttachments = new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+        usbAttachments.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(permissionReceiver, new IntentFilter(USB_PERMISSION), RECEIVER_NOT_EXPORTED);
-            registerReceiver(detachReceiver, new IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED),
-                    RECEIVER_NOT_EXPORTED);
+            registerReceiver(usbAttachmentReceiver, usbAttachments, RECEIVER_NOT_EXPORTED);
         } else {
             registerReceiver(permissionReceiver, new IntentFilter(USB_PERMISSION));
-            registerReceiver(detachReceiver, new IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED));
+            registerReceiver(usbAttachmentReceiver, usbAttachments);
         }
         log("Android " + Build.VERSION.RELEASE + " · " + String.join(", ", Build.SUPPORTED_ABIS));
         log("Supported EOS 5D modes: 04A9:3101 PC Connect · 04A9:3102 Print/PTP");
@@ -129,100 +358,615 @@ public final class MainActivity extends Activity {
 
     private void buildDashboard() {
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xff121619);
-        dashboard = new LinearLayout(this);
-        dashboard.setOrientation(LinearLayout.VERTICAL);
-        dashboard.setPadding(dp(20), dp(10), dp(20), dp(10));
-        root.addView(dashboard);
+        root.setBackgroundColor(BLACK);
+        getWindow().setStatusBarColor(BLACK);
+        getWindow().setNavigationBarColor(BLACK);
+        dashboard = new DashboardScrollView(this, this::refreshDashboard);
+        dashboard.setFillViewport(true);
+        root.addView(dashboard, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout page = column();
+        page.setPadding(dp(16), dp(14), dp(16), dp(20));
+        dashboard.addView(page);
 
-        TextView title = label("5D Link", 26, Color.WHITE);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        dashboard.addView(title);
-        status = label("Connect the EOS 5D via USB OTG", 16, 0xffaee5c8);
-        status.setPadding(0, dp(4), 0, dp(6));
+        dashboardHero = new FrameLayout(this);
+        dashboardHero.setBackground(surface(BLACK, BORDER, 16));
+        dashboardHero.setClipToOutline(true);
+        dashboardBackdrop = new ImageView(this);
+        dashboardBackdrop.setImageResource(R.drawable.dashboard_eos_5d);
+        ColorMatrix exposure = new ColorMatrix(new float[]{
+                1.18f, 0, 0, 0, 3,
+                0, 1.18f, 0, 0, 3,
+                0, 0, 1.18f, 0, 3,
+                0, 0, 0, 1, 0
+        });
+        dashboardBackdrop.setColorFilter(new ColorMatrixColorFilter(exposure));
+        dashboardBackdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        dashboardHero.addView(dashboardBackdrop, new FrameLayout.LayoutParams(-1, -1));
+        View scrim = new View(this);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{BLACK, 0x80101216, 0x00101216}));
+        dashboardHero.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+
+        dashboardBackdropShade = new View(this);
+        dashboardBackdropShade.setBackgroundColor(BLACK);
+        dashboardBackdropShade.setAlpha(DISCONNECTED_BACKDROP_SHADE);
+        dashboardHero.addView(dashboardBackdropShade, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout titleBlock = column();
+        titleBlock.setPadding(dp(16), dp(10), dp(16), dp(10));
+        titleBlock.addView(heading("5D Link", 30));
+        titleBlock.addView(label("EOS 5D photo receiver", 13, MUTED));
+        dashboardHero.addView(titleBlock, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
+        page.addView(dashboardHero, new LinearLayout.LayoutParams(-1, dp(148)));
+
+        dashboardColumns = new LinearLayout(this);
+        page.addView(dashboardColumns);
+        connectionColumn = column();
+        reviewColumn = column();
+        dashboardColumns.addView(connectionColumn);
+        dashboardColumns.addView(reviewColumn);
+
+        LinearLayout connectionCard = card();
+        LinearLayout connectionHeading = new LinearLayout(this);
+        connectionHeading.setGravity(Gravity.CENTER_VERTICAL);
+        dashboardConnection = heading("", TITLE_TEXT);
+        dashboardConnection.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_camera, 0, 0, 0);
+        dashboardConnection.setCompoundDrawablePadding(dp(10));
+        dashboardConnection.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        connectionHeading.addView(dashboardConnection, new LinearLayout.LayoutParams(0, -2, 1));
+        refreshProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        refreshProgress.setIndeterminateTintList(ColorStateList.valueOf(RED));
+        refreshProgress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(20), dp(20));
+        progressParams.setMarginStart(dp(8));
+        connectionHeading.addView(refreshProgress, progressParams);
+        connectionCard.addView(connectionHeading);
+        cameraCardSpace = label("", SMALL_TEXT, MUTED);
+        cameraCardSpace.setPadding(0, dp(6), 0, 0);
+        cameraBattery = label("", SMALL_TEXT, MUTED);
+        cameraBattery.setPadding(0, dp(4), 0, 0);
+        connectionCard.addView(cameraCardSpace);
+        connectionCard.addView(cameraBattery);
+        renderCameraTelemetry(null);
+        status = label("Connect the EOS 5D via USB OTG", 14, MUTED);
+        status.setPadding(0, dp(6), 0, 0);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        dashboard.addView(status);
+        connectionCard.addView(status);
+        addSection(connectionColumn, connectionCard);
 
         LinearLayout actions = new LinearLayout(this);
         connectButton = button("Connect", v -> connect());
         disconnectButton = button("Disconnect", v -> finishSession("Disconnect requested"));
-        reviewButton = button("Check card", v -> {
-            reviewRequested.set(true);
-            log("Manual CF card check requested");
-        });
-        disconnectButton.setEnabled(false);
-        reviewButton.setEnabled(false);
-        actions.addView(connectButton, new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(disconnectButton, new LinearLayout.LayoutParams(0, -2, 1));
-        actions.addView(reviewButton, new LinearLayout.LayoutParams(0, -2, 1));
-        monitorButton = button("Monitor", v -> showFullscreen());
-        monitorButton.setEnabled(false);
-        actions.addView(monitorButton, new LinearLayout.LayoutParams(0, -2, 1));
-        dashboard.addView(actions);
+        connectButton.setBackground(touchSurface(RED_SURFACE, RED_BORDER, BUTTON_RADIUS));
+        disconnectButton.setVisibility(View.GONE);
+        reviewButton = button("Check card", v -> requestReview(ReviewAction.CHECK_CARD));
+        reviewButton.setVisibility(View.GONE);
+        Button galleryShortcut = button("Gallery", v -> showGallery());
+        monitorButton = button("Full screen", v -> openDashboardPhoto());
+        decorateButton(monitorButton, R.drawable.ic_expand);
+        monitorButton.setVisibility(View.GONE);
+        addAction(actions, connectButton);
+        addAction(actions, disconnectButton);
+        addAction(actions, reviewButton);
+        addAction(actions, galleryShortcut);
+        addSection(connectionColumn, actions);
+        remoteShutterButton = button("Shutter", v -> confirmRemoteShutter());
+        remoteShutterButton.setMinimumHeight(dp(70));
+        remoteShutterButton.setPadding(dp(8), dp(10), dp(8), dp(10));
+        remoteShutterButton.setBackground(touchSurface(RED_SURFACE, RED_BORDER, BUTTON_RADIUS));
+        remoteShutterButton.setCompoundDrawablePadding(dp(4));
+        reviewIcon(remoteShutterButton, R.drawable.ic_shutter_release, WHITE);
+        remoteShutterButton.setVisibility(View.GONE);
+        addSection(connectionColumn, remoteShutterButton);
+        geotaggingButton = button("", v -> showGeotaggingSettings());
+        addSection(connectionColumn, geotaggingButton);
 
-        TextView help = label("Start in PC Connect. Use JPEG or RAW+JPEG and wait for “Ready” before shooting.",
-                14, 0xffbec6cc);
-        help.setPadding(0, dp(6), 0, dp(4));
-        dashboard.addView(help);
-
-        LinearLayout diagnosticHeader = new LinearLayout(this);
-        diagnosticHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView diagnosticTitle = label("Connection diagnostics", 16, Color.WHITE);
-        diagnosticTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        diagnosticHeader.addView(diagnosticTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        diagnosticHeader.addView(button("Copy", v -> copyDiagnostics()));
-        dashboard.addView(diagnosticHeader);
-
-        logView = label("", 12, 0xffd1dae0);
+        diagnosticsCard = card();
+        diagnosticsButton = button("Connection diagnostics  ⌄", v -> toggleDiagnostics());
+        diagnosticsButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        decorateButton(diagnosticsButton, R.drawable.ic_terminal);
+        diagnosticsCard.addView(diagnosticsButton, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout logPanel = column();
+        diagnosticsBody = logPanel;
+        diagnosticsBody.setVisibility(View.GONE);
+        Button copy = button("Copy log", v -> copyDiagnostics());
+        decorateButton(copy, R.drawable.ic_copy);
+        LinearLayout.LayoutParams copyLayout = new LinearLayout.LayoutParams(-2, -2);
+        copyLayout.gravity = Gravity.END;
+        copyLayout.topMargin = dp(8);
+        logPanel.addView(copy, copyLayout);
+        logView = label("", 12, WHITE);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setMovementMethod(new ScrollingMovementMethod());
+        logView.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                view.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            return false;
+        });
         logView.setPadding(dp(10), dp(8), dp(10), dp(8));
-        logView.setBackgroundColor(0xff1d252a);
-        dashboard.addView(logView, new LinearLayout.LayoutParams(-1, 0, 1));
+        logView.setBackground(surface(BLACK, BORDER, 8));
+        LinearLayout.LayoutParams logLayout = new LinearLayout.LayoutParams(-1, dp(144));
+        logLayout.topMargin = dp(8);
+        logPanel.addView(logView, logLayout);
+        diagnosticsCard.addView(logPanel);
+
+        photoCard = card();
+        photoTitle = heading("Latest capture", TITLE_TEXT);
+        photoCard.addView(photoTitle);
+        LinearLayout captureActions = new LinearLayout(this);
+        captureActions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        dashboardInfoButton = button("Info", v -> {
+            PreviewPhoto photo = dashboardCapture();
+            if (photo != null) {
+                showPhotoInfo(photo);
+            }
+        });
+        dashboardInfoButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams infoLayout = new LinearLayout.LayoutParams(-2, -2);
+        infoLayout.setMarginEnd(dp(REVIEW_GAP_DP));
+        captureActions.addView(dashboardInfoButton, infoLayout);
+        LinearLayout.LayoutParams monitorLayout = new LinearLayout.LayoutParams(-2, -2);
+        monitorLayout.setMarginEnd(dp(REVIEW_GAP_DP));
+        captureActions.addView(monitorButton, monitorLayout);
+        Button orientation = button("", v -> chooseOrientation());
+        orientation.setContentDescription("Screen orientation");
+        orientation.setTooltipText("Screen orientation");
+        orientation.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_orientation, 0, 0, 0);
+        orientation.setPadding(dp(15), 0, dp(15), 0);
+        LinearLayout.LayoutParams orientationParams = new LinearLayout.LayoutParams(dp(BUTTON_HEIGHT), dp(BUTTON_HEIGHT));
+        captureActions.addView(orientation, orientationParams);
+        LinearLayout.LayoutParams captureActionsLayout = new LinearLayout.LayoutParams(-1, -2);
+        captureActionsLayout.topMargin = dp(REVIEW_GAP_DP);
+        photoCard.addView(captureActions, captureActionsLayout);
+        photoShootingMode = label("", 13, MUTED);
+        photoShootingMode.setVisibility(View.GONE);
+        photoCard.addView(photoShootingMode);
+        photoExposure = new LinearLayout(this);
+        photoCard.addView(photoExposure, new LinearLayout.LayoutParams(-1, -2));
+        dashboardPhoto = new ImageView(this);
+        dashboardPhoto.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        dashboardPhoto.setBackground(surface(BLACK, BORDER, 12));
+        dashboardPhoto.setClipToOutline(true);
+        dashboardPhoto.setVisibility(View.GONE);
+        dashboardPhoto.setContentDescription("Open photo full screen");
+        dashboardPhoto.setOnClickListener(v -> openDashboardPhoto());
+        addSection(photoCard, dashboardPhoto);
+        emptyPhoto = label("Shoot in PC Connect to receive your first JPEG.", 14, MUTED);
+        emptyPhoto.setGravity(Gravity.CENTER);
+        emptyPhoto.setMinHeight(dp(112));
+        photoCard.addView(emptyPhoto, new LinearLayout.LayoutParams(-1, -2));
+        addSection(reviewColumn, photoCard);
+        cameraGallery = new CameraGalleryView(this, button("Back", v -> showDashboard()),
+                button("Load from camera", v -> requestGallery(GalleryAction.LIST, null)),
+                this::selectGalleryPhoto, this::galleryThumbnail, this::queueVisibleThumbnails);
+        cameraGallery.addCopyControls(button("Select", null), button("Copy", null),
+                button("Stop", v -> stopBatchCopy()), this::requestBatchCopy);
+        cameraGallery.setBackgroundColor(BLACK);
+        cameraGallery.setVisibility(View.GONE);
+        root.addView(cameraGallery, new FrameLayout.LayoutParams(-1, -1));
+        addSection(reviewColumn, diagnosticsCard);
+        layoutDashboard(getResources().getConfiguration());
 
         fullscreen = new FrameLayout(this);
         fullscreen.setBackgroundColor(Color.BLACK);
         fullscreen.setVisibility(View.GONE);
         root.addView(fullscreen, new FrameLayout.LayoutParams(-1, -1));
 
-        preview = new ZoomImageView(this);
-        preview.setOnClickListener(v -> monitorControls.setVisibility(
-                monitorControls.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        preview = new ZoomImageView(this, this::browsePhoto, this::updateZoomButton);
+        preview.setOnClickListener(v -> setMonitorControlsVisible(!monitorControlsVisible));
         fullscreen.addView(preview, new FrameLayout.LayoutParams(-1, -1));
 
-        monitorStatus = label("", 20, 0xffbec6cc);
+        monitorStatus = label("", 20, MUTED);
         monitorStatus.setGravity(Gravity.CENTER);
         monitorStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         fullscreen.addView(monitorStatus, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
-        monitorControls = button("Controls", v -> hideFullscreen());
-        monitorControls.setVisibility(View.GONE);
-        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        top.topMargin = dp(12);
-        fullscreen.addView(monitorControls, top);
+        LinearLayout monitorHeader = new LinearLayout(this);
+        monitorHeader.setGravity(Gravity.CENTER_VERTICAL);
+        monitorBackButton = button("Dashboard", v -> showDashboard());
+        monitorBackButton.setContentDescription("Return to dashboard");
+
+        decorateButton(monitorBackButton, R.drawable.ic_review_back);
+        monitorHeader.addView(monitorBackButton);
+        monitorGalleryButton = button("Gallery", v -> showGallery());
+        monitorGalleryButton.setContentDescription("Open gallery grid");
+        LinearLayout.LayoutParams galleryLayout = new LinearLayout.LayoutParams(-2, -2);
+        galleryLayout.setMarginStart(dp(REVIEW_GAP_DP));
+        monitorHeader.addView(monitorGalleryButton, galleryLayout);
+        FrameLayout connectionSlot = new FrameLayout(this);
+        LinearLayout.LayoutParams connectionLayout = new LinearLayout.LayoutParams(0, -2, 1);
+        connectionLayout.setMarginStart(dp(REVIEW_GAP_DP));
+        monitorHeader.addView(connectionSlot, connectionLayout);
+        connectionIndicator = label("", 12, WHITE);
+        connectionIndicator.setSingleLine(true);
+        connectionIndicator.setEllipsize(TextUtils.TruncateAt.END);
+        connectionIndicator.setBackground(surface(0xeb1c1e23, BORDER, 16));
+        connectionIndicator.setPadding(dp(9), dp(5), dp(9), dp(5));
+        connectionIndicator.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        connectionSlot.addView(connectionIndicator, new FrameLayout.LayoutParams(-2, -2, Gravity.END));
+        showConnectionState("Camera disconnected");
+        FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        fullscreen.addView(monitorHeader, top);
+
+        LinearLayout footer = column();
+        footer.setGravity(Gravity.CENTER_HORIZONTAL);
+        monitorExposure = exposureRow(footer);
+
+        historyControls = new LinearLayout(this);
+        historyControls.setGravity(Gravity.CENTER_VERTICAL);
+        olderButton = reviewArrow("Older photo", R.drawable.ic_review_older, v -> browsePhoto(-1));
+        historyControls.addView(olderButton);
+        photoPosition = label("", 12, WHITE);
+        photoPosition.setGravity(Gravity.CENTER);
+        photoPosition.setMaxLines(2);
+        photoPosition.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        photoPosition.setBackground(surface(0xd91c1e23, BORDER, 16));
+        photoPosition.setPadding(dp(10), dp(5), dp(10), dp(5));
+        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-2, -2);
+        position.setMarginStart(dp(REVIEW_GAP_DP));
+        position.setMarginEnd(dp(REVIEW_GAP_DP));
+        historyControls.addView(photoPosition, position);
+        newerButton = reviewArrow("Newer photo", R.drawable.ic_review_newer, v -> browsePhoto(1));
+        historyControls.addView(newerButton);
+        footer.addView(historyControls, new LinearLayout.LayoutParams(-2, -2));
+
+        monitorControls = new LinearLayout(this);
+        monitorControls.setGravity(Gravity.CENTER);
+        int dockPadding = dp(REVIEW_GAP_DP);
+        monitorControls.setPadding(dockPadding, dockPadding, dockPadding, dockPadding);
+        monitorControls.setBackground(surface(0xf3212329, BORDER, 20));
+        zoomButton = reviewAction("100%", R.drawable.ic_review_zoom, WHITE, v -> preview.toggleActualPixels());
+        zoomButton.setContentDescription("Zoom to actual pixels");
+        zoomButton.setVisibility(View.GONE);
+        addReviewAction(zoomButton);
+        saveButton = reviewAction("Save JPEG", R.drawable.ic_review_save, WHITE, v -> saveDisplayedPhoto(SaveFormat.JPEG));
+        saveButton.setVisibility(View.GONE);
+        addReviewAction(saveButton);
+        infoButton = reviewAction("Info", R.drawable.ic_review_info, WHITE, v -> showPhotoInfo());
+        infoButton.setVisibility(View.GONE);
+        addReviewAction(infoButton);
+        deleteButton = reviewAction("Delete", R.drawable.ic_review_delete, RED, v -> confirmCardDelete());
+        deleteButton.setVisibility(View.GONE);
+        addReviewAction(deleteButton);
+        LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-2, -2);
+        dock.topMargin = dp(REVIEW_GAP_DP);
+        footer.addView(monitorControls, dock);
+
+        rawSaveActions = new LinearLayout(this);
+        rawSaveActions.setGravity(Gravity.CENTER);
+        pairedJpegButton = button("Save JPEG", v -> saveDisplayedPhoto(SaveFormat.JPEG));
+        saveRawButton = button("Save RAW", v -> saveDisplayedPhoto(SaveFormat.RAW));
+        LinearLayout.LayoutParams pairedJpegLayout = new LinearLayout.LayoutParams(-2, -2);
+        pairedJpegLayout.setMarginEnd(dp(REVIEW_GAP_DP));
+        rawSaveActions.addView(pairedJpegButton, pairedJpegLayout);
+        rawSaveActions.addView(saveRawButton, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams rawSaveLayout = new LinearLayout.LayoutParams(-2, -2);
+        rawSaveLayout.topMargin = dp(REVIEW_GAP_DP);
+        footer.addView(rawSaveActions, rawSaveLayout);
+
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        fullscreen.addView(footer, bottom);
+        top.setMargins(dp(12), dp(8), dp(12), 0);
+        bottom.setMargins(dp(8), 0, dp(8), dp(8));
+        fullscreen.setOnApplyWindowInsetsListener((view, insets) -> {
+            applyReviewInsets(insets, monitorHeader, footer);
+            return insets;
+        });
+        setMonitorControlsVisible(false);
         setContentView(root);
     }
 
-    private void connect() {
-        UsbDevice candidate = null;
+    private void chooseOrientation() {
+        new AlertDialog.Builder(this)
+                .setTitle("Screen orientation")
+                .setSingleChoiceItems(ORIENTATION_LABELS, orientationChoice, (dialog, choice) -> {
+                    orientationChoice = choice;
+                    getPreferences(MODE_PRIVATE).edit().putInt(ORIENTATION, choice).apply();
+                    dialog.dismiss();
+                    setRequestedOrientation(ORIENTATIONS[choice]);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showGeotaggingSettings() {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("GPS geotagging")
+                .setMessage("Use your phone’s location for new camera captures. Save embeds the coordinates "
+                        + "and an address if Android can look it up. Address lookup may use the internet. "
+                        + "Turn this off before saving to leave the location out of the copy.")
+                .setNegativeButton("Cancel", null);
+        if (geotaggingEnabled) {
+            dialog.setPositiveButton("Turn off", (view, which) -> setGeotaggingEnabled(false));
+        } else {
+            dialog.setPositiveButton("Turn on", (view, which) -> {
+                if (captureLocation.hasPermission()) {
+                    setGeotaggingEnabled(true);
+                } else {
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_PERMISSION);
+                }
+            });
+        }
+        dialog.show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == LOCATION_PERMISSION) {
+            if (captureLocation.hasPermission()) {
+                setGeotaggingEnabled(true);
+            } else {
+                Toast.makeText(this, "Location permission was not granted", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void setGeotaggingEnabled(boolean enabled) {
+        geotaggingEnabled = enabled;
+        getPreferences(MODE_PRIVATE).edit().putBoolean(GPS_GEOTAGGING, enabled).apply();
+        updateLocationTracking();
+        updateGeotaggingButton();
+    }
+
+    private void updateLocationTracking() {
+        if (geotaggingEnabled && foreground && captureSession) {
+            captureLocation.start();
+        } else {
+            captureLocation.stop();
+        }
+    }
+
+    private void updateGeotaggingButton() {
+        geotaggingButton.setText(geotaggingEnabled && captureLocation.hasPermission()
+                ? "GPS geotagging  ·  On" : "GPS geotagging  ·  Off");
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        if (geotaggingEnabled && !captureLocation.hasPermission()) {
+            setGeotaggingEnabled(false);
+        } else {
+            updateLocationTracking();
+        }
+        connectAttachedCamera();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())) {
+            connectAttachedCamera();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        captureLocation.stop();
+        super.onPause();
+    }
+
+    private void setMonitorControlsVisible(boolean visible) {
+        monitorControlsVisible = visible;
+        updateHistoryControls();
+    }
+
+    private void applyReviewInsets(WindowInsets insets, View header, View footer) {
+        int left = 0;
+        int right = 0;
+        int top = 0;
+        int bottom = 0;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Insets safe = insets.getInsets(WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.mandatorySystemGestures());
+            left = safe.left;
+            right = safe.right;
+            top = safe.top;
+            bottom = safe.bottom;
+        } else if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+            left = insets.getDisplayCutout().getSafeInsetLeft();
+            right = insets.getDisplayCutout().getSafeInsetRight();
+            top = insets.getDisplayCutout().getSafeInsetTop();
+            bottom = insets.getDisplayCutout().getSafeInsetBottom();
+        }
+        FrameLayout.LayoutParams headerParams = (FrameLayout.LayoutParams) header.getLayoutParams();
+        if (headerParams.leftMargin != dp(12) + left || headerParams.rightMargin != dp(12) + right
+                || headerParams.topMargin != dp(8) + top) {
+            headerParams.setMargins(dp(12) + left, dp(8) + top, dp(12) + right, 0);
+            header.setLayoutParams(headerParams);
+        }
+        FrameLayout.LayoutParams footerParams = (FrameLayout.LayoutParams) footer.getLayoutParams();
+        if (footerParams.leftMargin != dp(8) + left || footerParams.rightMargin != dp(8) + right
+                || footerParams.bottomMargin != dp(8) + bottom) {
+            footerParams.setMargins(dp(8) + left, 0, dp(8) + right, dp(8) + bottom);
+            footer.setLayoutParams(footerParams);
+        }
+    }
+
+    private void showConnectionState(String message) {
+        boolean connected = message.startsWith("Camera connected");
+        if (backdropConnected != connected) {
+            backdropConnected = connected;
+            dashboardBackdropShade.animate().cancel();
+            dashboardBackdropShade.animate()
+                    .alpha(connected ? 0f : DISCONNECTED_BACKDROP_SHADE)
+                    .setDuration(480)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+        }
+        String indicator = connected ? message.replace("Camera connected", "Connected")
+                : message.equals("Camera disconnected") ? "Disconnected" : message;
+        connectionIndicator.setText(indicator);
+        connectionIndicator.setContentDescription(message);
+        boolean connecting = message.startsWith("Connecting");
+        dashboardConnection.setText(connected ? "EOS 5D connected" : message);
+        disconnectButton.setText(connecting ? "Cancel" : "Disconnect");
+        int color = connected ? GREEN : connecting ? WHITE : MUTED;
+        connectionIndicator.setTextColor(color);
+        dashboardConnection.setTextColor(color);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        layoutDashboard(configuration);
+    }
+
+    private void layoutDashboard(Configuration configuration) {
+        boolean wide = configuration.screenWidthDp >= 620;
+        float typeAllowance = 72 * Math.max(0, configuration.fontScale - 1);
+        dashboardHero.getLayoutParams().height = dp((wide ? 132 : 148) + typeAllowance);
+        dashboardHero.requestLayout();
+        dashboardBackdrop.setScaleType(wide ? ImageView.ScaleType.FIT_END : ImageView.ScaleType.CENTER_CROP);
+        dashboardColumns.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        connectionColumn.setLayoutParams(wide
+                ? new LinearLayout.LayoutParams(0, -2, 2) : new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams reviewLayout = wide
+                ? new LinearLayout.LayoutParams(0, -2, 3) : new LinearLayout.LayoutParams(-1, -2);
+        reviewLayout.leftMargin = wide ? dp(14) : 0;
+        reviewColumn.setLayoutParams(reviewLayout);
+        LinearLayout diagnosticsColumn = wide ? connectionColumn : reviewColumn;
+        if (diagnosticsCard.getParent() != diagnosticsColumn) {
+            ((ViewGroup) diagnosticsCard.getParent()).removeView(diagnosticsCard);
+            addSection(diagnosticsColumn, diagnosticsCard);
+        }
+        int imageHeight = wide ? Math.max(165, configuration.screenHeightDp - 205)
+                : Math.min(310, Math.max(160, configuration.screenWidthDp * 2 / 3));
+        dashboardPhoto.getLayoutParams().height = dp(imageHeight);
+        dashboardPhoto.requestLayout();
+    }
+
+    private void refreshDashboard() {
+        if (selectedDevice == null) {
+            updateStatus(findCamera(false) == null ? "No supported EOS 5D detected" : "EOS 5D detected · tap Connect");
+            return;
+        }
+        if (reviewButton.isShown() && reviewButton.isEnabled()) {
+            requestReview(ReviewAction.REFRESH_DASHBOARD);
+        }
+    }
+
+    private void requestReview(ReviewAction action) {
+        if (remoteShutterInProgress || !reviewRequested.compareAndSet(null, action)) {
+            return;
+        }
+        if (action == ReviewAction.REFRESH_DASHBOARD || (selectedDevice != null
+                && selectedDevice.getProductId() == PTP_PID)) {
+            reviewButton.setEnabled(false);
+            updateStatus("Reading CF card…");
+        }
+        if (action == ReviewAction.REFRESH_DASHBOARD) {
+            refreshProgress.setVisibility(View.VISIBLE);
+        }
+        log(action == ReviewAction.REFRESH_DASHBOARD ? "Dashboard refresh requested" : "Manual CF card check requested");
+    }
+
+    private boolean canRequestRemoteShutter() {
+        return selectedDevice != null && selectedDevice.getProductId() == PC_CONNECT_PID
+                && captureSession && remoteShutterButton.isShown() && !remoteShutterInProgress
+                && reviewRequested.get() == null && reviewButton.isEnabled()
+                && cameraGallery.canRequest() && batchCopy.get() == null && savingPhoto == null;
+    }
+
+    private void confirmRemoteShutter() {
+        if (!canRequestRemoteShutter()) {
+            Toast.makeText(this, "Wait for the current camera operation to finish", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int ticket = generation;
+        new AlertDialog.Builder(this)
+                .setTitle("Release shutter?")
+                .setMessage("This will trigger one shot on the EOS 5D and save it to the CF card.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Take photo", (dialog, which) -> {
+                    if (isCurrent(ticket) && canRequestRemoteShutter()
+                            && reviewRequested.compareAndSet(null, ReviewAction.REMOTE_SHUTTER)) {
+                        remoteShutterInProgress = true;
+                        reviewButton.setEnabled(false);
+                        remoteShutterButton.setEnabled(false);
+                        updateStatus("Sending remote shutter command…");
+                    }
+                })
+                .show();
+    }
+
+    private void finishRemoteShutter(String message) {
+        remoteShutterInProgress = false;
+        remoteShutterButton.setEnabled(true);
+        reviewButton.setEnabled(true);
+        updateStatus(message);
+        if (fullscreen.isShown()) {
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void finishDashboardRefresh(String message) {
+        refreshProgress.setVisibility(View.GONE);
+        reviewButton.setEnabled(true);
+        if (message == null) {
+            log("Dashboard refresh complete");
+        }
+        updateStatus(message);
+    }
+
+    private UsbDevice findCamera(boolean logOtherCanon) {
         for (UsbDevice device : usb.getDeviceList().values()) {
             if (device.getVendorId() != CANON_VID) {
                 continue;
             }
-            if (device.getProductId() == PC_CONNECT_PID || device.getProductId() == PTP_PID) {
-                candidate = device;
-                break;
+            if (isSupportedCamera(device)) {
+                return device;
             }
-            log(String.format(Locale.US, "Other Canon USB device %04X:%04X", CANON_VID, device.getProductId()));
+            if (logOtherCanon) {
+                log(String.format(Locale.US, "Other Canon USB device %04X:%04X", CANON_VID, device.getProductId()));
+            }
         }
+        return null;
+    }
+
+    private static boolean isSupportedCamera(UsbDevice device) {
+        return device.getVendorId() == CANON_VID
+                && (device.getProductId() == PC_CONNECT_PID || device.getProductId() == PTP_PID);
+    }
+
+    private void connectAttachedCamera() {
+        if (!foreground || selectedDevice != null) {
+            return;
+        }
+        Map<String, UsbDevice> attached = usb.getDeviceList();
+        attemptedUsbDevices.retainAll(attached.keySet());
+        for (UsbDevice device : attached.values()) {
+            if (isSupportedCamera(device) && !attemptedUsbDevices.contains(device.getDeviceName())) {
+                log("EOS 5D detected automatically");
+                connect(device);
+                return;
+            }
+        }
+    }
+
+    private void connect() {
+        UsbDevice candidate = findCamera(true);
         if (candidate == null) {
             updateStatus("No supported EOS 5D detected");
             return;
         }
+        connect(candidate);
+    }
 
+    private void connect(UsbDevice candidate) {
+        if (selectedDevice != null) {
+            return;
+        }
+        attemptedUsbDevices.add(candidate.getDeviceName());
         ++generation;
         selectedDevice = candidate;
         setConnecting(true);
+        showConnectionState("Connecting to camera…");
         describeUsb(candidate);
         if (usb.hasPermission(candidate)) {
             startSession(candidate);
@@ -267,95 +1011,175 @@ public final class MainActivity extends Activity {
     }
 
     private void runSession(int ticket, UsbDevice device) {
-        if (!isCurrent(ticket)) {
-            return;
+        RemoteReconnect recovery = null;
+        while (isCurrent(ticket)) {
+            try {
+                runCameraConnection(ticket, device, recovery);
+                return;
+            } catch (RemoteReconnect cleanup) {
+                recovery = cleanup;
+                post(ticket, () -> {
+                    captureSession = false;
+                    updateLocationTracking();
+                    showConnectionState("Connecting to camera…");
+                    updateStatus("Reopening camera after remote shutter…");
+                });
+            } catch (IOException | RuntimeException | LinkageError e) {
+                String detail = recovery == null ? "Connection stopped: " : "Could not reopen camera: ";
+                post(ticket, () -> finishSession(detail + e.getMessage()));
+                return;
+            }
         }
-        try {
-            UsbDeviceConnection connection = usb.openDevice(device);
-            if (connection == null) {
-                throw new IOException("Android could not open the authorized USB device");
+    }
+
+    private void runCameraConnection(int ticket, UsbDevice device, RemoteReconnect recovery) throws IOException {
+        cameraThumbnailUnsupported = false;
+        UsbDeviceConnection connection = usb.openDevice(device);
+        if (connection == null) {
+            throw new IOException("Android could not open the authorized USB device");
+        }
+        postLog(ticket, "Android USB permission granted and device opened");
+        try (CameraSession camera = new CameraSession(connection, device.getProductId(),
+                getApplicationInfo().nativeLibraryDir, getFilesDir().getAbsolutePath(), message -> postLog(ticket, message))) {
+            if (!isCurrent(ticket)) {
+                return;
             }
-            postLog(ticket, "Android USB permission granted and device opened");
-            try (CameraSession camera = new CameraSession(connection, device.getProductId(),
-                    getApplicationInfo().nativeLibraryDir, getFilesDir().getAbsolutePath(), message -> postLog(ticket, message))) {
-                if (!isCurrent(ticket)) {
-                    return;
-                }
-                if (device.getProductId() == PTP_PID) {
-                    reviewPtp(ticket, camera);
-                } else {
-                    postStatus(ticket, "Camera responded. Reading CF card.");
-                    watch(ticket, camera);
-                }
+            post(ticket, () -> showConnectionState("Camera connected · " + modeName(device)));
+            if (device.getProductId() == PTP_PID) {
+                reviewPtp(ticket, camera);
+            } else {
+                post(ticket, () -> {
+                    captureSession = true;
+                    updateLocationTracking();
+                    updateStatus("Camera responded. Reading CF card.");
+                });
+                watch(ticket, camera, recovery);
             }
-        } catch (IOException | RuntimeException | LinkageError e) {
-            post(ticket, () -> finishSession("Connection stopped: " + e.getMessage()));
         }
     }
 
     private void reviewPtp(int ticket, CameraSession camera) {
-        postStatus(ticket, "Print/PTP connected · checking CF card");
-        try {
-            int count = camera.storageCount();
-            postLog(ticket, "PTP storage query succeeded · " + count + " storage volumes");
-        } catch (IOException e) {
-            postLog(ticket, e.getMessage());
-        }
+        String reviewStatus = "Print/PTP · review only · use PC Connect to shoot";
+        postStatus(ticket, "Print/PTP connected · checking storage");
+        readCameraTelemetry(ticket, camera, false);
         post(ticket, () -> {
             reviewButton.setEnabled(true);
-            updateStatus("Print/PTP · tap Check card to open an existing photo");
+            reviewButton.setVisibility(View.VISIBLE);
+            cameraGallery.setConnected();
+            updateStatus(reviewStatus);
         });
 
         Set<String> reportedFailures = new HashSet<>();
         while (isCurrent(ticket)) {
-            if (!reviewRequested.getAndSet(false)) {
+            serviceGalleryRequest(ticket, camera, reportedFailures);
+            if (!isCurrent(ticket)) {
+                return;
+            }
+            ReviewAction action = reviewRequested.getAndSet(null);
+            if (action == null) {
                 SystemClock.sleep(100);
                 continue;
             }
+            boolean refresh = action == ReviewAction.REFRESH_DASHBOARD;
+            PreviewDestination destination = refresh ? PreviewDestination.DASHBOARD : PreviewDestination.VIEWER;
+            String result = reviewStatus;
             try {
                 postLog(ticket, "Reading JPEGs from the CF card");
-                String[] paths = camera.scan();
+                String[] captures = camera.scanCaptures();
+                updateRawPaths(ticket, captures);
+                String[] paths = Arrays.stream(captures).filter(path -> !CaptureRecovery.isRaw(path))
+                        .toArray(String[]::new);
                 if (isCurrent(ticket)) {
                     Arrays.sort(paths);
-                    reviewLatest(ticket, camera, paths, reportedFailures);
+                    if (!reviewLatest(ticket, camera, paths, reportedFailures, destination)) {
+                        result = paths.length == 0 ? "Print/PTP · no JPEGs found on the card"
+                                : "Print/PTP · could not open JPEG · see diagnostics";
+                    } else if (refresh) {
+                        result = "Card photo available on the dashboard";
+                    }
                 }
             } catch (IOException e) {
                 postLog(ticket, e.getMessage());
+                result = "Print/PTP · card read failed · see diagnostics";
             }
+            if (refresh) {
+                readCameraTelemetry(ticket, camera, false);
+            }
+            String finalStatus = result;
+            post(ticket, () -> {
+                if (refresh) {
+                    finishDashboardRefresh(finalStatus);
+                } else {
+                    updateStatus(finalStatus);
+                    reviewButton.setEnabled(true);
+                }
+            });
         }
     }
 
-    private void watch(int ticket, CameraSession camera) throws IOException {
-        String[] baseline = camera.scan();
+    private void watch(int ticket, CameraSession camera, RemoteReconnect reconnect) throws IOException {
+        String[] baseline = camera.scanCaptures();
+        updateRawPaths(ticket, baseline);
         Set<String> seen = new HashSet<>(Arrays.asList(baseline));
         Set<String> reportedFailures = new HashSet<>();
-        postLog(ticket, "Storage listing succeeded · " + seen.size() + " existing JPEGs");
+        postLog(ticket, "Storage listing succeeded · " + seen.size() + " existing JPEG and CR2 files");
+        readCameraTelemetry(ticket, camera, true);
+        boolean recoveredPhoto = reconnect != null
+                && recoverRemotePhoto(ticket, camera, baseline, reconnect, seen, reportedFailures);
         post(ticket, () -> {
             reviewButton.setEnabled(true);
+            reviewButton.setVisibility(View.VISIBLE);
+            cameraGallery.setConnected();
+            remoteShutterButton.setEnabled(true);
+            remoteShutterButton.setVisibility(View.VISIBLE);
             monitorButton.setEnabled(true);
-            updateStatus("Ready · press the camera shutter");
+            monitorButton.setVisibility(View.VISIBLE);
+            showCaptureReady();
             monitorStatus.setText("Press the camera shutter\nTap for controls");
-            showFullscreen();
+            if (reconnect != null) {
+                finishRemoteShutter(recoveredPhoto ? "Camera reconnected · photo recovered"
+                        : "Camera reconnected · no new preview found");
+            }
         });
 
-        long checkAfterCapture = Long.MAX_VALUE;
+        CaptureRecovery recovery = new CaptureRecovery();
+        Location recoveryLocation = null;
         int eventErrors = 0;
         boolean waitForEvents = true;
-        boolean hasPreviewed = false;
+        boolean hasPreviewed = recoveredPhoto;
         while (isCurrent(ticket)) {
             if (waitForEvents) {
                 try {
-                    String path = camera.waitForPhotoEvent(EVENT_WAIT_MS);
+                    String path = camera.waitForPhotoEvent(recovery.eventWait(SystemClock.elapsedRealtime(), EVENT_WAIT_MS));
                     eventErrors = 0;
                     if (path != null && isCurrent(ticket)) {
+                        Location fix = captureLocation.snapshot();
                         if (path.isEmpty()) {
-                            checkAfterCapture = SystemClock.elapsedRealtime() + CAPTURE_SETTLE_MS;
+                            if (!recovery.isPending()) {
+                                recoveryLocation = fix;
+                            }
+                            recovery.request(SystemClock.elapsedRealtime(), path);
+                        } else if (CaptureRecovery.isRaw(path)) {
+                            post(ticket, () -> {
+                                rawPathsByStem.put(CaptureRecovery.stem(path), path);
+                                updateSaveButton();
+                            });
+                            if (!seen.contains(path) && !CaptureRecovery.hasJpegCompanion(path, seen)) {
+                                if (!recovery.isPending()) {
+                                    recoveryLocation = fix;
+                                }
+                                recovery.request(SystemClock.elapsedRealtime(), path);
+                            }
                         } else if (!seen.contains(path)) {
-                            if (tryPreview(ticket, camera, path, reportedFailures)) {
+                            if (tryPreview(ticket, camera, path, reportedFailures, PreviewDestination.VIEWER, fix)) {
                                 seen.add(path);
+                                recovery.receivedJpeg(path);
                                 hasPreviewed = true;
                             } else {
-                                checkAfterCapture = SystemClock.elapsedRealtime() + CAPTURE_SETTLE_MS;
+                                if (!recovery.isPending()) {
+                                    recoveryLocation = fix;
+                                }
+                                recovery.request(SystemClock.elapsedRealtime(), path);
                             }
                         }
                     }
@@ -375,66 +1199,643 @@ public final class MainActivity extends Activity {
                         SystemClock.sleep(EVENT_WAIT_MS);
                     }
                 }
-            } else if (!reviewRequested.get()) {
+            } else if (reviewRequested.get() == null) {
                 SystemClock.sleep(EVENT_WAIT_MS);
             }
 
             if (!isCurrent(ticket)) {
                 return;
             }
-            boolean manual = reviewRequested.getAndSet(false);
-            if (!manual && SystemClock.elapsedRealtime() < checkAfterCapture) {
+            serviceGalleryRequest(ticket, camera, reportedFailures);
+            if (!isCurrent(ticket)) {
+                return;
+            }
+            ReviewAction action = reviewRequested.getAndSet(null);
+            boolean manual = action != null;
+            boolean refresh = action == ReviewAction.REFRESH_DASHBOARD;
+            PreviewDestination destination = refresh ? PreviewDestination.DASHBOARD : PreviewDestination.VIEWER;
+            if (!manual && !recovery.isDue(SystemClock.elapsedRealtime())) {
                 continue;
             }
-            checkAfterCapture = Long.MAX_VALUE;
+            boolean remote = action == ReviewAction.REMOTE_SHUTTER;
+            Location remoteLocation = remote ? captureLocation.snapshot() : null;
+            String capturedPath = null;
+            boolean shutterFailed = false;
+            if (remote) {
+                try {
+                    capturedPath = camera.captureToCard();
+                    postLog(ticket, capturedPath.isEmpty() ? "Remote shutter completed · looking for the file"
+                            : "Remote shutter reported " + capturedPath);
+                } catch (IOException e) {
+                    if (e.getMessage() != null && e.getMessage().contains("Remote shutter cleanup failed")) {
+                        postLog(ticket, e.getMessage());
+                        throw new RemoteReconnect(e, seen, remoteLocation);
+                    }
+                    shutterFailed = true;
+                    postLog(ticket, e.getMessage());
+                }
+                if (!isCurrent(ticket)) {
+                    return;
+                }
+            }
+            boolean foundNew = false;
+            boolean failedPreview = false;
+            boolean scanFailed = false;
             try {
-                String[] paths = camera.scan();
+                if (!manual) {
+                    postLog(ticket, "Checking CF card to recover an unresolved capture");
+                }
+                String[] paths = camera.scanCaptures();
+                updateRawPaths(ticket, paths);
                 Arrays.sort(paths);
-                boolean foundNew = false;
-                for (String path : paths) {
+                List<String> candidates = CaptureRecovery.candidates(paths, seen);
+                if (remote && capturedPath != null && !capturedPath.isEmpty()
+                        && Collections.binarySearch(Arrays.asList(paths), capturedPath) < 0
+                        && !seen.contains(capturedPath)
+                        && (!CaptureRecovery.isRaw(capturedPath)
+                            || !CaptureRecovery.hasJpegCompanion(capturedPath, new HashSet<>(Arrays.asList(paths))))) {
+                    candidates.add(capturedPath);
+                }
+                for (String path : candidates) {
                     if (!isCurrent(ticket)) {
                         return;
                     }
-                    if (!seen.contains(path) && tryPreview(ticket, camera, path, reportedFailures)) {
+                    if (tryPreview(ticket, camera, path, reportedFailures, destination,
+                            remote ? remoteLocation : manual ? null : recoveryLocation)) {
                         seen.add(path);
+                        if (!CaptureRecovery.isRaw(path)) {
+                            recovery.receivedJpeg(path);
+                        }
                         hasPreviewed = true;
                         foundNew = true;
+                    } else {
+                        failedPreview = true;
                     }
                 }
                 if (manual && !waitForEvents && isCurrent(ticket)) {
                     eventErrors = 0;
                     waitForEvents = true;
                     post(ticket, () -> {
-                        updateStatus("Ready · press the camera shutter");
+                        showCaptureReady();
                         monitorStatus.setText("Press the camera shutter\nTap for controls");
                     });
                 }
-                if (manual && !foundNew && isCurrent(ticket)) {
+                if (action == ReviewAction.CHECK_CARD && !foundNew && isCurrent(ticket)) {
                     if (hasPreviewed) {
-                        post(ticket, this::showFullscreen);
-                    } else {
-                        hasPreviewed = reviewLatest(ticket, camera, paths, reportedFailures);
+                        post(ticket, this::openDashboardPhoto);
+                    } else if (paths.length > 0) {
+                        List<String> available = CaptureRecovery.candidates(paths, Collections.emptySet());
+                        String latest = available.get(available.size() - 1);
+                        reportedFailures.remove(latest);
+                        hasPreviewed = tryPreview(ticket, camera, latest, reportedFailures);
                     }
                 }
             } catch (IOException e) {
+                scanFailed = true;
                 postLog(ticket, e.getMessage());
+            }
+            if (refresh) {
+                readCameraTelemetry(ticket, camera, true);
+                String result = scanFailed || failedPreview ? "Some photos could not be read · see diagnostics"
+                        : foundNew ? "Latest capture updated" : null;
+                post(ticket, () -> finishDashboardRefresh(result));
+            }
+            if (remote) {
+                String result = foundNew ? (shutterFailed ? "New photo found after remote shutter error"
+                        : "Remote shutter complete")
+                        : shutterFailed ? "Remote shutter failed · see diagnostics"
+                        : "Remote shutter returned · use Check card to find the photo";
+                post(ticket, () -> finishRemoteShutter(result));
+            }
+            boolean retry = !foundNew || failedPreview;
+            if (!manual && retry && recovery.isLastCheck()) {
+                postLog(ticket, "Capture recovery finished · no further preview became available");
+            }
+            // A manual scan can also satisfy an already pending recovery.
+            if (!manual || foundNew) {
+                recovery.completeCheck(SystemClock.elapsedRealtime(), !manual && retry);
             }
         }
     }
 
-    private boolean reviewLatest(int ticket, CameraSession camera, String[] sortedPaths, Set<String> failures) {
+    private boolean recoverRemotePhoto(int ticket, CameraSession camera, String[] cardFiles,
+                                       RemoteReconnect reconnect, Set<String> seen, Set<String> failures) {
+        Arrays.sort(cardFiles);
+        List<String> candidates = CaptureRecovery.candidates(cardFiles, reconnect.previousFiles);
+        postLog(ticket, "Remote shutter reconnect · " + candidates.size() + " new capture candidates");
+        boolean recovered = false;
+        for (String path : candidates) {
+            if (!isCurrent(ticket)) {
+                return recovered;
+            }
+            Location fix = candidates.size() == 1 ? reconnect.captureLocation : null;
+            if (tryPreview(ticket, camera, path, failures, PreviewDestination.VIEWER, fix)) {
+                recovered = true;
+            } else {
+                seen.remove(path);
+            }
+        }
+        return recovered;
+    }
+
+    private void readCameraTelemetry(int ticket, CameraSession camera, boolean legacyCanon) {
+        if (isCurrent(ticket)) {
+            long[] data = camera.telemetry(legacyCanon);
+            post(ticket, () -> renderCameraTelemetry(data));
+        }
+    }
+
+    private void renderCameraTelemetry(long[] data) {
+        boolean hasSpace = data != null && data[0] > 0 && data[1] >= 0 && data[1] <= data[0];
+        cameraCardSpace.setVisibility(hasSpace ? View.VISIBLE : View.GONE);
+        if (hasSpace) {
+            cameraCardSpace.setText(String.format(Locale.getDefault(), "CF card · %s free of %s",
+                    Formatter.formatShortFileSize(this, data[1]), Formatter.formatShortFileSize(this, data[0])));
+        }
+        int battery = data == null ? 0 : (int) data[2];
+        String batteryText;
+        switch (battery) {
+            case 1: batteryText = "Camera battery · OK"; break;
+            case 2: batteryText = "Camera battery · Low"; break;
+            case 3: batteryText = "Camera power · AC adapter"; break;
+            default: batteryText = null;
+        }
+        cameraBattery.setText(batteryText);
+        cameraBattery.setTextColor(battery == 2 ? RED : MUTED);
+        cameraBattery.setVisibility(batteryText == null ? View.GONE : View.VISIBLE);
+    }
+
+    private boolean reviewLatest(int ticket, CameraSession camera, String[] sortedPaths, Set<String> failures,
+                                 PreviewDestination destination) {
         if (sortedPaths.length == 0) {
             postLog(ticket, "No JPEGs found in DCIM");
             return false;
         }
         String path = sortedPaths[sortedPaths.length - 1];
         failures.remove(path);
-        return tryPreview(ticket, camera, path, failures);
+        return tryPreview(ticket, camera, path, failures, destination, null);
+    }
+
+    private void showGallery() {
+        cancelPhotoOpen();
+        gridOpen = true;
+        fullscreen.setVisibility(View.GONE);
+        dashboard.setVisibility(View.GONE);
+        cameraGallery.setVisibility(View.VISIBLE);
+        cameraGallery.requestFocus();
+        restoreSystemBars();
+        cameraGallery.scheduleVisibleFiles();
+    }
+
+    private void showDashboard() {
+        cancelPhotoOpen();
+        gridOpen = false;
+        cardReviewPath = null;
+        cameraGallery.pauseThumbnails();
+        fullscreen.setVisibility(View.GONE);
+        cameraGallery.setVisibility(View.GONE);
+        dashboard.setVisibility(View.VISIBLE);
+        restoreSystemBars();
+    }
+
+    private void cancelPhotoOpen() {
+        cardOpenRequested = false;
+        if (loadingPhoto != null) {
+            loadingPhotoSuperseded = true;
+        }
+    }
+
+    private void selectGalleryPhoto(String key) {
+        filteredReview = true;
+        openGalleryPhoto(key);
+    }
+
+    private void openGalleryPhoto(String key) {
+        if (loadingPhoto != null || cardOpenRequested) {
+            return;
+        }
+        PreviewPhoto cached = recentEntries.get(key);
+        boolean onCard = cameraGallery.contains(key);
+        if (cached != null) {
+            cameraGallery.pauseThumbnails();
+            openPhoto(cached, true, onCard ? key : null);
+        } else if (onCard && selectedDevice != null && cameraGallery.canRequest()) {
+            cameraGallery.pauseThumbnails();
+            cardOpenRequested = true;
+            requestGallery(GalleryAction.OPEN, key);
+        }
+    }
+
+    private Bitmap galleryThumbnail(String key) {
+        PreviewPhoto cached = recentEntries.get(key);
+        return cached != null && cached.thumbnail != null ? cached.thumbnail : cardThumbnails.get(key);
+    }
+
+    private void queueVisibleThumbnails(List<String> paths) {
+        List<String> needed = new ArrayList<>();
+        if (cameraGallery != null && cameraGallery.isShown() && cameraGallery.canRequest()) {
+            for (String path : paths) {
+                if (!path.equals(thumbnailInFlight.get()) && galleryThumbnail(path) == null
+                        && !failedThumbnails.contains(path)) {
+                    needed.add(path);
+                }
+            }
+        }
+        thumbnailRequests.set(needed);
+    }
+
+    private void requestGallery(GalleryAction action, String path) {
+        if (selectedDevice == null || !cameraGallery.canRequest()) {
+            return;
+        }
+        String message;
+        switch (action) {
+            case OPEN:
+                message = "Opening JPEG from the card…";
+                break;
+            case DELETE:
+                message = "Deleting JPEG from the card…";
+                break;
+            default:
+                message = "Reading the CF card…";
+                failedThumbnails.clear();
+                cardThumbnails.evictAll();
+                break;
+        }
+        cameraGallery.showBusy(message);
+        log(message);
+        galleryRequest.set(new GalleryRequest(action, path));
+        updateHistoryControls();
+    }
+
+    private void serviceGalleryRequest(int ticket, CameraSession camera, Set<String> failures) {
+        GalleryRequest request = galleryRequest.getAndSet(null);
+        if (!isCurrent(ticket)) {
+            return;
+        }
+        if (request == null) {
+            RawSaveRequest raw = rawSaveRequest.getAndSet(null);
+            BatchCopy batch = batchCopy.get();
+            if (raw != null) {
+                fetchRawForSave(ticket, camera, raw);
+            } else if (batch != null) {
+                copyNextPhoto(ticket, camera, batch);
+            } else {
+                serviceThumbnail(ticket, camera);
+            }
+            return;
+        }
+        if (request.action == GalleryAction.OPEN) {
+            failures.remove(request.path);
+            boolean opened = tryPreview(ticket, camera, request.path, failures, PreviewDestination.GALLERY, null);
+            post(ticket, () -> {
+                cardOpenRequested = false;
+                finishGalleryRequest(opened ? null : "Could not open JPEG · see diagnostics");
+            });
+        } else if (request.action == GalleryAction.DELETE) {
+            try {
+                camera.deleteJpeg(request.path);
+                failures.remove(request.path);
+                post(ticket, () -> cardPhotoDeleted(request.path));
+            } catch (IOException e) {
+                postLog(ticket, e.getMessage());
+                post(ticket, () -> finishGalleryRequest("Could not delete JPEG · see diagnostics"));
+            }
+        } else {
+            try {
+                String[] captures = camera.scanCaptures();
+                updateRawPaths(ticket, captures);
+                String[] paths = Arrays.stream(captures).filter(path -> !CaptureRecovery.isRaw(path))
+                        .toArray(String[]::new);
+                Arrays.sort(paths, Collections.reverseOrder());
+                post(ticket, () -> {
+                    cameraGallery.showPaths(paths);
+                    updateHistoryControls();
+                });
+            } catch (IOException e) {
+                postLog(ticket, e.getMessage());
+                post(ticket, () -> finishGalleryRequest("Could not read the camera gallery · see diagnostics"));
+            }
+        }
+    }
+
+    private void requestBatchCopy(List<String> selected) {
+        if (selectedDevice == null || !cameraGallery.canRequest() || batchCopy.get() != null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            startBatchCopy(selected, null);
+        } else {
+            try {
+                pendingCopyPaths = new ArrayList<>(selected);
+                pendingCopyGeneration = generation;
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), COPY_PHOTO_FOLDER);
+            } catch (ActivityNotFoundException e) {
+                pendingCopyPaths = Collections.emptyList();
+                Toast.makeText(this, "No folder picker is available", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void startBatchCopy(List<String> selected, Uri folder) {
+        if (selectedDevice == null || !cameraGallery.canRequest()) {
+            return;
+        }
+        List<String> paths = new ArrayList<>();
+        for (String path : selected) {
+            if (cameraGallery.contains(path) && !CaptureRecovery.isRaw(path)) {
+                paths.add(path);
+            }
+        }
+        if (!paths.isEmpty() && batchCopy.compareAndSet(null, new BatchCopy(generation, paths, folder))) {
+            cameraGallery.showCopyProgress("Copying " + paths.size() + " photos…");
+        }
+    }
+
+    private void stopBatchCopy() {
+        BatchCopy batch = batchCopy.get();
+        if (batch != null) {
+            batch.stopping = true;
+            cameraGallery.showCopyProgress("Stopping after the current transfer…");
+        }
+    }
+
+    private void copyNextPhoto(int ticket, CameraSession camera, BatchCopy batch) {
+        if (batch.cameraSession != ticket || !isCurrent(ticket)) {
+            return;
+        }
+        if (!batch.stopping && batch.completed < batch.paths.size()) {
+            String path = batch.paths.get(batch.completed);
+            File temporary = null;
+            try {
+                temporary = File.createTempFile("batch-copy-", ".jpg", getCacheDir());
+                camera.download(path, temporary);
+                if (!isCurrent(ticket)) {
+                    return;
+                }
+                if (temporary.length() == 0 || temporary.length() > MAX_JPEG_BYTES) {
+                    throw new IOException("JPEG size outside transfer limit");
+                }
+                String filename = path.substring(path.lastIndexOf('/') + 1);
+                if (batch.folder == null) {
+                    PhotoStorage.saveToGallery(getContentResolver(), temporary, filename);
+                } else {
+                    PhotoStorage.saveJpegToFolder(getContentResolver(), temporary, filename, batch.folder);
+                }
+                batch.copied++;
+            } catch (IOException | RuntimeException e) {
+                postLog(ticket, "Could not copy " + path + ": " + e.getMessage());
+            } finally {
+                deletePreviewFile(temporary);
+            }
+            batch.completed++;
+        }
+
+        int total = batch.paths.size();
+        if (batch.stopping || batch.completed == total) {
+            String result = batch.copied + " of " + total + " photos copied";
+            if (batch.stopping) {
+                result += " · Stopped";
+            }
+            String message = result;
+            post(ticket, () -> {
+                if (batchCopy.compareAndSet(batch, null)) {
+                    cameraGallery.finishCopy(message);
+                    log(message);
+                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else {
+            String progress = "Processed " + batch.completed + " of " + total + " photos…";
+            post(ticket, () -> {
+                if (batchCopy.get() == batch && !batch.stopping) {
+                    cameraGallery.showCopyProgress(progress);
+                }
+            });
+        }
+    }
+
+    private void updateRawPaths(int ticket, String[] captures) {
+        Map<String, String> paths = new HashMap<>();
+        for (String path : captures) {
+            if (CaptureRecovery.isRaw(path)) {
+                paths.put(CaptureRecovery.stem(path), path);
+            }
+        }
+        post(ticket, () -> {
+            rawPathsByStem.clear();
+            rawPathsByStem.putAll(paths);
+            updateSaveButton();
+        });
+    }
+
+    private void fetchRawForSave(int ticket, CameraSession camera, RawSaveRequest request) {
+        File raw = null;
+        try {
+            raw = File.createTempFile("raw-save-", ".cr2", getCacheDir());
+            camera.download(request.path, raw);
+            validateRawSize(raw);
+            File downloaded = raw;
+            if (main.post(() -> {
+                if (isCurrent(ticket) && waitingForRaw && savingPhoto == request.photo) {
+                    request.photo.rawFile = downloaded;
+                    request.photo.rawName = request.path.substring(request.path.lastIndexOf('/') + 1);
+                    waitingForRaw = false;
+                    choosePhotoDestination();
+                } else {
+                    downloaded.delete();
+                }
+            })) {
+                raw = null;
+            }
+        } catch (IOException e) {
+            postLog(ticket, "Could not download " + request.path + ": " + e.getMessage());
+            post(ticket, () -> {
+                if (waitingForRaw && savingPhoto == request.photo) {
+                    finishPhotoSave(request.photo, false, "Could not download the original RAW");
+                }
+            });
+        } finally {
+            if (raw != null) {
+                raw.delete();
+            }
+        }
+    }
+
+    private void serviceThumbnail(int ticket, CameraSession camera) {
+        List<String> batch = thumbnailRequests.getAndSet(Collections.emptyList());
+        if (batch.isEmpty()) {
+            return;
+        }
+        String path = batch.get(0);
+        thumbnailInFlight.set(path);
+        Bitmap bitmap = null;
+        File file = null;
+        try {
+            file = File.createTempFile("card-thumbnail-", ".jpg", getCacheDir());
+            if (!cameraThumbnailUnsupported) {
+                try {
+                    camera.downloadJpegThumbnail(path, file);
+                    bitmap = decodeGalleryThumbnail(file);
+                } catch (IOException e) {
+                    cameraThumbnailUnsupported = e.getMessage() != null && e.getMessage().contains("(-6)");
+                }
+            }
+            if (bitmap == null && isCurrent(ticket) && gridOpen && galleryRequest.get() == null) {
+                camera.download(path, file);
+                bitmap = decodeGalleryThumbnail(file);
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // The file tile remains usable even without a thumbnail.
+        } finally {
+            if (file != null && !file.delete()) {
+                postLog(ticket, "Could not remove temporary gallery thumbnail");
+            }
+        }
+        Bitmap result = bitmap;
+        post(ticket, () -> {
+            thumbnailInFlight.compareAndSet(path, null);
+            if (cameraGallery.contains(path)) {
+                if (result != null) {
+                    cardThumbnails.put(path, result);
+                } else if (gridOpen && galleryRequest.get() == null && cameraGallery.canRequest()) {
+                    failedThumbnails.add(path);
+                    log("Gallery thumbnail unavailable for " + path + " · tap the file to try opening it");
+                }
+                cameraGallery.refreshThumbnails();
+                cameraGallery.scheduleVisibleFiles();
+            }
+        });
+    }
+
+    private Bitmap decodeGalleryThumbnail(File file) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+        if (options.outWidth <= 0 || options.outHeight <= 0) {
+            return null;
+        }
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = Math.max(1, Integer.highestOneBit(Math.max(options.outWidth, options.outHeight) / 180));
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private void finishGalleryRequest(String error) {
+        cameraGallery.finishRequest(error);
+        updateHistoryControls();
+        if (error != null) {
+            log(error);
+            Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String deletableCameraPath() {
+        PreviewPhoto photo = displayedPhoto;
+        if (selectedDevice == null || photo == null || photo.rawPreview || photo.cameraSession != generation
+                || photo.cameraPath == null) {
+            return null;
+        }
+        String name = photo.cameraPath.toLowerCase(Locale.ROOT);
+        return name.endsWith(".jpg") || name.endsWith(".jpeg") ? photo.cameraPath : null;
+    }
+
+    private void confirmCardDelete() {
+        String path = deletableCameraPath();
+        if (path == null || !cameraGallery.canRequest() || loadingPhoto != null || cardOpenRequested) {
+            return;
+        }
+        PreviewPhoto photo = displayedPhoto;
+        int ticket = generation;
+        new AlertDialog.Builder(this)
+                .setTitle("Delete from camera?")
+                .setMessage("Permanently delete this JPEG from the CF card?\n\n" + path
+                        + "\n\nAny saved copy on your phone stays there.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete JPEG", (dialog, which) -> {
+                    if (isCurrent(ticket) && displayedPhoto == photo && fullscreen.isShown()
+                            && path.equals(deletableCameraPath())) {
+                        requestGallery(GalleryAction.DELETE, path);
+                    }
+                })
+                .show();
+    }
+
+    private void cardPhotoDeleted(String path) {
+        int index = cameraGallery.reviewOrder(filteredReview).indexOf(path);
+        cameraGallery.removeFile(path);
+        cardThumbnails.remove(path);
+        failedThumbnails.remove(path);
+        PreviewPhoto previousCapture = latestCapture;
+        if (isMatchingCardPhoto(latestCapture, path)) {
+            latestCapture = null;
+        }
+        PreviewPhoto previousDisplay = displayedPhoto;
+        boolean deletedDisplayedPhoto = isMatchingCardPhoto(previousDisplay, path);
+        if (deletedDisplayedPhoto) {
+            setDisplayedPhoto(null);
+            preview.setImageDrawable(null);
+            renderExposure(monitorExposure, Collections.emptyList());
+            updateZoomButton();
+        }
+        for (int i = recentPhotos.size() - 1; i >= 0; i--) {
+            if (isMatchingCardPhoto(recentPhotos.get(i), path)) {
+                PreviewPhoto removed = recentPhotos.remove(i);
+                if (removed == previousCapture) {
+                    previousCapture = null;
+                }
+                if (removed == previousDisplay) {
+                    previousDisplay = null;
+                }
+                discardPhoto(removed);
+            }
+        }
+        if (isMatchingCardPhoto(previousCapture, path)) {
+            discardPhoto(previousCapture);
+        }
+        if (previousDisplay != previousCapture && isMatchingCardPhoto(previousDisplay, path)) {
+            discardPhoto(previousDisplay);
+        }
+        PreviewPhoto remaining = dashboardCapture();
+        if (remaining == null) {
+            dashboardPhoto.setImageDrawable(null);
+            dashboardPhoto.setVisibility(View.GONE);
+            dashboardInfoButton.setVisibility(View.GONE);
+            monitorButton.setVisibility(View.GONE);
+            photoShootingMode.setVisibility(View.GONE);
+            photoTitle.setText("Latest capture");
+            emptyPhoto.setVisibility(View.VISIBLE);
+            renderExposure(photoExposure, Collections.emptyList());
+        } else {
+            renderLatestCapture(remaining);
+        }
+        updateRecentGallery();
+        finishGalleryRequest(null);
+        log("Deleted JPEG from card: " + path);
+        Toast.makeText(this, "JPEG deleted from CF card", Toast.LENGTH_SHORT).show();
+        if (deletedDisplayedPhoto) {
+            cardReviewPath = null;
+        }
+        if (deletedDisplayedPhoto && fullscreen.isShown()) {
+            showGallery();
+            List<String> remainingOrder = cameraGallery.reviewOrder(filteredReview);
+            if (!remainingOrder.isEmpty()) {
+                openGalleryPhoto(remainingOrder.get(Math.max(0, Math.min(index, remainingOrder.size() - 1))));
+            }
+        }
+    }
+
+    private boolean isMatchingCardPhoto(PreviewPhoto photo, String path) {
+        return photo != null && photo.cameraSession == generation && path.equals(photo.cameraPath);
     }
 
     private boolean tryPreview(int ticket, CameraSession camera, String path, Set<String> failures) {
+        return tryPreview(ticket, camera, path, failures, PreviewDestination.VIEWER, null);
+    }
+
+    private boolean tryPreview(int ticket, CameraSession camera, String path, Set<String> failures,
+                               PreviewDestination destination, Location fix) {
         try {
-            showPhoto(ticket, camera, path);
+            showPhoto(ticket, camera, path, destination, fix);
             failures.remove(path);
             return true;
         } catch (IOException e) {
@@ -445,70 +1846,601 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showPhoto(int ticket, CameraSession camera, String path) throws IOException {
+    private void showPhoto(int ticket, CameraSession camera, String path, PreviewDestination destination,
+                           Location fix) throws IOException {
+        long started = SystemClock.elapsedRealtime();
         File temporary = File.createTempFile("photo-", ".jpg", getCacheDir());
-        Bitmap bitmap;
         long bytes;
+        boolean queued = false;
+        String filename = path.substring(path.lastIndexOf('/') + 1);
+        PreviewPhoto photo = new PreviewPhoto(temporary, filename);
         try {
-            camera.download(path, temporary);
+            photo.cameraPath = path;
+            photo.cameraSession = ticket;
+            photo.rawPreview = CaptureRecovery.isRaw(path);
+            if (photo.rawPreview) {
+                photo.metadata = downloadRawPreview(ticket, camera, photo);
+            } else {
+                camera.download(path, temporary);
+                photo.metadata = readPhotoMetadata(ticket, temporary, filename);
+            }
             bytes = temporary.length();
             if (bytes == 0 || bytes > MAX_JPEG_BYTES) {
-                throw new IOException("Downloaded JPEG size outside preview limit");
+                throw new IOException("JPEG size outside preview limit");
             }
-            bitmap = decodeJpeg(temporary);
-            if (bitmap == null) {
+            DecodedPreview decoded = decodeJpeg(photo);
+            if (decoded.bitmap == null) {
                 throw new IOException("Android could not decode the JPEG");
             }
+            if (!isCurrent(ticket)) {
+                return;
+            }
+            if (decoded.fullResolution) {
+                photo.width = decoded.bitmap.getWidth();
+                photo.height = decoded.bitmap.getHeight();
+            }
+            prepareThumbnail(photo);
+            queued = main.post(() -> {
+                if (!isCurrent(ticket) || (destination == PreviewDestination.GALLERY && !cardOpenRequested)) {
+                    discardPhoto(photo);
+                    return;
+                }
+                if (fix != null && geotaggingEnabled && captureLocation.hasPermission()) {
+                    photo.location = fix;
+                    photo.address = captureLocation.lookUpAddress(fix);
+                }
+                addRecentPhoto(photo, decoded, destination);
+                String result = photo.rawPreview ? "RAW embedded preview"
+                        : displayedPhoto == photo ? "Preview" : "Cached";
+                log(String.format(Locale.US, "%s %s · %,d bytes · %d × %d · %,d ms to process",
+                        result, filename, bytes, decoded.bitmap.getWidth(), decoded.bitmap.getHeight(),
+                        SystemClock.elapsedRealtime() - started));
+            });
         } finally {
-            if (!temporary.delete()) {
-                postLog(ticket, "Could not remove temporary preview");
+            if (!queued) {
+                deletePreviewFile(photo.file);
+                deletePreviewFile(photo.rawFile);
             }
         }
+    }
 
+    private PhotoMetadata readPhotoMetadata(int ticket, File file, String name) {
+        try {
+            return PhotoMetadata.read(file);
+        } catch (IOException | RuntimeException e) {
+            postLog(ticket, "Could not read EXIF for " + name);
+            return PhotoMetadata.EMPTY;
+        }
+    }
+
+    private PhotoMetadata downloadRawPreview(int ticket, CameraSession camera, PreviewPhoto photo)
+            throws IOException {
         if (!isCurrent(ticket)) {
+            throw new IOException("Camera disconnected");
+        }
+        postLog(ticket, "Downloading " + photo.name + " for its embedded JPEG and RAW metadata");
+        File raw = File.createTempFile("raw-preview-", ".cr2", getCacheDir());
+        try {
+            camera.download(photo.cameraPath, raw);
+            validateRawSize(raw);
+            PhotoMetadata metadata = readPhotoMetadata(ticket, raw, photo.name);
+            RawPreview.extract(raw, photo.file);
+            photo.rawFile = raw;
+            photo.rawName = photo.name;
+            return metadata;
+        } finally {
+            if (photo.rawFile == null && !raw.delete()) {
+                postLog(ticket, "Could not remove temporary RAW file");
+            }
+        }
+    }
+
+    private static void validateRawSize(File file) throws IOException {
+        if (file.length() == 0 || file.length() > MAX_JPEG_BYTES) {
+            throw new IOException("RAW file size outside transfer limit");
+        }
+    }
+
+    private void prepareThumbnail(PreviewPhoto photo) {
+        try {
+            if (Build.VERSION.SDK_INT >= 28) {
+                photo.thumbnail = ImageDecoder.decodeBitmap(ImageDecoder.createSource(photo.file),
+                        (decoder, info, source) -> {
+                            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+                            int width = info.getSize().getWidth();
+                            int height = info.getSize().getHeight();
+                            float scale = Math.min(1f, 480f / Math.max(width, height));
+                            decoder.setTargetSize(Math.max(1, Math.round(width * scale)),
+                                    Math.max(1, Math.round(height * scale)));
+                        });
+            } else {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(photo.file.getAbsolutePath(), options);
+                options.inJustDecodeBounds = false;
+                options.inSampleSize = Math.max(1, Integer.highestOneBit(
+                        Math.max(options.outWidth, options.outHeight) / 480));
+                photo.thumbnail = orientBitmap(BitmapFactory.decodeFile(photo.file.getAbsolutePath(), options),
+                        photo.metadata);
+            }
+            if (photo.thumbnail != null) {
+                int width = photo.thumbnail.getWidth();
+                int height = photo.thumbnail.getHeight();
+                int[] pixels = new int[width * height];
+                photo.thumbnail.getPixels(pixels, 0, width, 0, 0, width, height);
+                photo.histogram = new PhotoHistogram(pixels);
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // A missing thumbnail or histogram must not prevent review of a valid full JPEG.
+        }
+    }
+
+    private void addRecentPhoto(PreviewPhoto photo, DecodedPreview decoded, PreviewDestination destination) {
+        boolean fromGallery = destination == PreviewDestination.GALLERY;
+        boolean openViewer = fromGallery || (destination == PreviewDestination.VIEWER
+                && cardReviewPath == null && !cardOpenRequested && !gridOpen
+                && refreshProgress.getVisibility() != View.VISIBLE);
+        photo.downloadedFromGallery = fromGallery;
+        if (!fromGallery) {
+            PreviewPhoto previous = latestCapture;
+            latestCapture = photo;
+            discardPhoto(previous);
+        }
+        recentPhotos.add(photo);
+        if (recentPhotos.size() > RECENT_PHOTO_LIMIT) {
+            discardPhoto(recentPhotos.remove(0));
+        }
+        monitorButton.setEnabled(true);
+        monitorButton.setVisibility(View.VISIBLE);
+        renderLatestCapture(dashboardCapture());
+        updateRecentGallery();
+        if (openViewer) {
+            if (loadingPhoto != null) {
+                loadingPhotoSuperseded = true;
+            }
+            if (!fromGallery) {
+                filteredReview = false;
+            }
+            cardReviewPath = fromGallery && cameraGallery.contains(photo.cameraPath) ? photo.cameraPath : null;
+            displayPhoto(photo, decoded);
+            showFullscreen();
+        } else {
+            updateHistoryControls();
+        }
+        cameraGallery.refreshThumbnails();
+    }
+
+    private PreviewPhoto dashboardCapture() {
+        return latestCapture != null ? latestCapture
+                : recentPhotos.isEmpty() ? null : recentPhotos.get(recentPhotos.size() - 1);
+    }
+
+    private void openDashboardPhoto() {
+        filteredReview = false;
+        PreviewPhoto photo = dashboardCapture();
+        if (photo == null) {
+            showFullscreen();
+        } else {
+            openPhoto(photo, true);
+        }
+    }
+
+    private void displayPhoto(PreviewPhoto photo, DecodedPreview decoded) {
+        photo.actualPixelsAvailable = decoded.fullResolution && !photo.rawPreview;
+        setDisplayedPhoto(photo);
+        List<String> exposure = photo.metadata.exposure;
+        if (photo.rawPreview) {
+            exposure = new ArrayList<>(exposure);
+            exposure.add(0, "RAW preview");
+        }
+        renderExposure(monitorExposure, exposure);
+        preview.setPhoto(decoded.bitmap, photo.rawPreview);
+        monitorStatus.setVisibility(View.GONE);
+        updateZoomButton();
+        updateHistoryControls();
+    }
+
+    private void setDisplayedPhoto(PreviewPhoto photo) {
+        PreviewPhoto previous = displayedPhoto;
+        displayedPhoto = photo;
+        discardPhoto(previous);
+        updateSaveButton();
+    }
+
+    private void discardPhoto(PreviewPhoto photo) {
+        if (photo != null && photo != latestCapture && photo != displayedPhoto && photo != savingPhoto
+                && photo != loadingPhoto && !recentPhotos.contains(photo)) {
+            deletePreviewFile(photo.file);
+            deletePreviewFile(photo.rawFile);
+        }
+    }
+
+    private void deletePreviewFile(File file) {
+        if (file != null && file.exists() && !file.delete() && !destroyed) {
+            main.post(() -> log("Could not remove temporary preview"));
+        }
+    }
+
+    private void updateZoomButton() {
+        boolean available = displayedPhoto != null && displayedPhoto.actualPixelsAvailable;
+        zoomButton.setVisibility(available ? View.VISIBLE : View.GONE);
+        boolean fit = preview.isFit();
+        String label = fit ? "100%" : "Fit";
+        if (!label.contentEquals(zoomButton.getText())) {
+            zoomButton.setText(label);
+            zoomButton.setContentDescription(fit ? "Zoom to actual pixels" : "Fit photo to screen");
+            reviewIcon(zoomButton, fit ? R.drawable.ic_review_zoom : R.drawable.ic_review_fit, WHITE);
+        }
+        infoButton.setVisibility(displayedPhoto != null ? View.VISIBLE : View.GONE);
+        if (displayedPhoto != null) {
+            monitorExposure.setVisibility(preview.isFit() && monitorExposure.getChildCount() > 0
+                    ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void updateHistoryControls() {
+        List<String> order = cameraGallery.reviewOrder(filteredReview);
+        int index = displayedPhoto == null ? -1 : order.indexOf(galleryKey(displayedPhoto));
+        int count = order.size();
+        boolean canBrowse = loadingPhoto == null && !cardOpenRequested && displayedPhoto != null;
+        boolean visible = displayedPhoto != null && monitorControlsVisible;
+        boolean canDelete = deletableCameraPath() != null;
+        monitorControls.setVisibility(visible ? View.VISIBLE : View.GONE);
+        updateSaveButton();
+        historyControls.setVisibility(visible ? View.VISIBLE : View.GONE);
+        monitorGalleryButton.setVisibility(displayedPhoto != null ? View.VISIBLE : View.GONE);
+        deleteButton.setVisibility(canDelete ? View.VISIBLE : View.GONE);
+        deleteButton.setEnabled(canDelete && canBrowse && cameraGallery.canRequest());
+        olderButton.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
+        newerButton.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
+        olderButton.setEnabled(canBrowse && index >= 0 && index < count - 1);
+        newerButton.setEnabled(canBrowse && index > 0);
+        if (displayedPhoto != null) {
+            String position = index < 0 ? "Older preview" : (index + 1) + " / " + count;
+            photoPosition.setText(cardOpenRequested ? "Opening JPEG from the card…"
+                    : displayedPhoto.name + "  ·  " + position);
+        }
+    }
+
+    private void browsePhoto(int direction) {
+        if (displayedPhoto == null || loadingPhoto != null || cardOpenRequested) {
             return;
         }
-        String filename = path.substring(path.lastIndexOf('/') + 1);
-        post(ticket, () -> {
-            preview.setPhoto(bitmap);
-            monitorButton.setEnabled(true);
-            log(String.format(Locale.US, "Preview %s · %,d bytes · %d × %d", filename, bytes,
-                    bitmap.getWidth(), bitmap.getHeight()));
-            showFullscreen();
+        List<String> order = cameraGallery.reviewOrder(filteredReview);
+        int index = order.indexOf(galleryKey(displayedPhoto));
+        int target = index - direction;
+        if (index >= 0 && target >= 0 && target < order.size()) {
+            openGalleryPhoto(order.get(target));
+        }
+    }
+
+    private void openPhoto(PreviewPhoto photo, boolean fullscreenRequested) {
+        openPhoto(photo, fullscreenRequested, null);
+    }
+
+    private void openPhoto(PreviewPhoto photo, boolean fullscreenRequested, String cardPath) {
+        if (loadingPhoto != null) {
+            return;
+        }
+        if (photo == displayedPhoto) {
+            cardReviewPath = cardPath;
+            updateHistoryControls();
+            if (fullscreenRequested) {
+                showFullscreen();
+            }
+            return;
+        }
+        loadingPhoto = photo;
+        int ticket = generation;
+        loadingPhotoSuperseded = false;
+        updateHistoryControls();
+        photoStorage.execute(() -> {
+            DecodedPreview decoded = null;
+            try {
+                decoded = decodeJpeg(photo);
+            } catch (IOException | RuntimeException ignored) {
+                // Keep the current preview if Android cannot reopen the cached JPEG.
+            }
+            DecodedPreview result = decoded;
+            main.post(() -> {
+                loadingPhoto = null;
+                boolean superseded = loadingPhotoSuperseded;
+                loadingPhotoSuperseded = false;
+                boolean validReview = cardPath == null || (isCurrent(ticket) && cameraGallery.contains(cardPath));
+                if (!destroyed && !superseded && validReview && result != null && result.bitmap != null) {
+                    cardReviewPath = cardPath;
+                    displayPhoto(photo, result);
+                    if (fullscreenRequested) {
+                        showFullscreen();
+                    }
+                } else {
+                    discardPhoto(photo);
+                    if (!destroyed && !superseded && validReview) {
+                        updateHistoryControls();
+                        Toast.makeText(this, "Could not open recent photo", Toast.LENGTH_SHORT).show();
+                    } else if (!destroyed) {
+                        updateHistoryControls();
+                    }
+                }
+            });
         });
     }
 
-    private Bitmap decodeJpeg(File jpeg) throws IOException {
-        if (Build.VERSION.SDK_INT >= 28) {
-            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(jpeg), (decoder, info, source) -> {
-                int width = info.getSize().getWidth();
-                int height = info.getSize().getHeight();
-                if ((long) width * height > 20_000_000L) {
-                    decoder.setTargetSampleSize(2);
-                }
-            });
+    private String rawCameraPath(PreviewPhoto photo) {
+        if (photo == null || photo.cameraSession != generation || selectedDevice == null
+                || photo.cameraPath == null) {
+            return null;
         }
-        return BitmapFactory.decodeFile(jpeg.getAbsolutePath());
+        return rawPathsByStem.get(CaptureRecovery.stem(photo.cameraPath));
+    }
+
+    private void updateSaveButton() {
+        PreviewPhoto photo = displayedPhoto;
+        boolean hasRaw = photo != null && (photo.rawFile != null || rawCameraPath(photo) != null);
+        saveButton.setVisibility(photo != null && !hasRaw ? View.VISIBLE : View.GONE);
+        rawSaveActions.setVisibility(hasRaw && monitorControlsVisible ? View.VISIBLE : View.GONE);
+        if (photo == null) {
+            return;
+        }
+        updateSaveAction(saveButton, SaveFormat.JPEG, photo.saved);
+        updateSaveAction(pairedJpegButton, SaveFormat.JPEG, photo.saved);
+        updateSaveAction(saveRawButton, SaveFormat.RAW, photo.rawSaved);
+    }
+
+    private void updateSaveAction(Button button, SaveFormat format, boolean saved) {
+        boolean saving = savingPhoto == displayedPhoto && savingFormat == format;
+        button.setText(saved ? format + " saved" : saving ? "Saving…" : "Save " + format);
+        if (button == saveButton) {
+            reviewIcon(button, saved ? R.drawable.ic_review_saved : R.drawable.ic_review_save, WHITE);
+        }
+        button.setEnabled(savingPhoto == null && !saved);
+        button.setContentDescription(format == SaveFormat.JPEG && displayedPhoto.rawPreview && !saving && !saved
+                ? "Save embedded preview as JPEG" : button.getText());
+    }
+
+    private void saveDisplayedPhoto(SaveFormat format) {
+        PreviewPhoto photo = displayedPhoto;
+        if (photo == null || savingPhoto != null || (format == SaveFormat.RAW ? photo.rawSaved : photo.saved)) {
+            return;
+        }
+        String path = rawCameraPath(photo);
+        if (format == SaveFormat.RAW && photo.rawFile == null && path == null) {
+            return;
+        }
+        savingPhoto = photo;
+        savingFormat = format;
+        updateSaveButton();
+        if (format == SaveFormat.RAW && photo.rawFile == null) {
+            waitingForRaw = true;
+            rawSaveRequest.set(new RawSaveRequest(photo, path));
+        } else {
+            choosePhotoDestination();
+        }
+    }
+
+    private void choosePhotoDestination() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            writePhoto(savingPhoto, null);
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(savingFormat == SaveFormat.RAW ? PhotoStorage.RAW_MIME_TYPE : "image/jpeg")
+                .putExtra(Intent.EXTRA_TITLE, savingFormat == SaveFormat.RAW ? savingPhoto.rawName : savingPhoto.saveName());
+        try {
+            choosingDestination = true;
+            startActivityForResult(intent, CREATE_PHOTO_DOCUMENT);
+        } catch (ActivityNotFoundException e) {
+            finishPhotoSave(savingPhoto, false, "No file picker is available");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == COPY_PHOTO_FOLDER) {
+            List<String> paths = pendingCopyPaths;
+            pendingCopyPaths = Collections.emptyList();
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && isCurrent(pendingCopyGeneration)) {
+                startBatchCopy(paths, data.getData());
+            }
+            return;
+        }
+        if (requestCode != CREATE_PHOTO_DOCUMENT || !choosingDestination || savingPhoto == null) {
+            return;
+        }
+        choosingDestination = false;
+        Uri destination = data == null ? null : data.getData();
+        if (resultCode == RESULT_OK && destination != null) {
+            writePhoto(savingPhoto, destination);
+        } else {
+            finishPhotoSave(savingPhoto, false, null);
+        }
+    }
+
+    private void writePhoto(PreviewPhoto photo, Uri destination) {
+        boolean raw = savingFormat == SaveFormat.RAW;
+        Location fix = !raw && geotaggingEnabled && captureLocation.hasPermission() ? photo.location : null;
+        CompletableFuture<String> address = photo.address;
+        photoStorage.execute(() -> {
+            File taggedCopy = null;
+            try {
+                if (fix != null) {
+                    try {
+                        taggedCopy = File.createTempFile("geotag-", ".jpg", getCacheDir());
+                        JpegGeotag.writeCopy(photo.file, taggedCopy, fix, addressForSave(address));
+                    } catch (IOException | RuntimeException e) {
+                        if (taggedCopy != null) {
+                            taggedCopy.delete();
+                            taggedCopy = null;
+                        }
+                    }
+                }
+                File source = raw ? photo.rawFile : taggedCopy == null ? photo.file : taggedCopy;
+                if (destination == null && raw) {
+                    PhotoStorage.saveRawToDownloads(getContentResolver(), source, photo.rawName);
+                } else if (destination == null) {
+                    PhotoStorage.saveToGallery(getContentResolver(), source, photo.saveName());
+                } else {
+                    PhotoStorage.saveToDocument(getContentResolver(), source, destination);
+                }
+                String message = raw ? destination == null ? "RAW saved to Download/5D Link" : "RAW saved"
+                        : fix != null && taggedCopy == null ? "Photo saved without location"
+                        : taggedCopy != null ? "Photo saved with location"
+                        : photo.rawPreview ? "RAW preview saved as JPEG"
+                        : destination == null ? "Saved to Pictures/5D Link" : "Photo saved";
+                main.post(() -> finishPhotoSave(photo, true, message));
+            } catch (IOException | RuntimeException e) {
+                main.post(() -> {
+                    if (!destroyed) {
+                        log("Save " + photo.name + " failed: " + e.getMessage());
+                    }
+                    finishPhotoSave(photo, false, "Could not save photo");
+                });
+            } finally {
+                if (taggedCopy != null) {
+                    taggedCopy.delete();
+                }
+            }
+        });
+    }
+
+    private String addressForSave(CompletableFuture<String> address) {
+        try {
+            return address.get(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException | TimeoutException e) {
+            return null;
+        }
+    }
+
+    private void finishPhotoSave(PreviewPhoto photo, boolean saved, String message) {
+        choosingDestination = false;
+        savingPhoto = null;
+        waitingForRaw = false;
+        if (savingFormat == SaveFormat.RAW) {
+            photo.rawSaved = saved;
+        } else {
+            photo.saved = saved;
+        }
+        savingFormat = null;
+        discardPhoto(photo);
+        if (!destroyed) {
+            updateSaveButton();
+            if (message != null) {
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private DecodedPreview decodeJpeg(PreviewPhoto photo) throws IOException {
+        File jpeg = photo.file;
+        if (Build.VERSION.SDK_INT >= 28) {
+            int[] sample = {1};
+            Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(jpeg), (decoder, info, source) -> {
+                sample[0] = sampleSize(info.getSize().getWidth(), info.getSize().getHeight());
+                decoder.setTargetSampleSize(sample[0]);
+            });
+            return new DecodedPreview(bitmap, sample[0] == 1);
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(jpeg.getAbsolutePath(), options);
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = sampleSize(options.outWidth, options.outHeight);
+        return new DecodedPreview(orientBitmap(BitmapFactory.decodeFile(jpeg.getAbsolutePath(), options), photo.metadata),
+                options.inSampleSize == 1);
+    }
+
+    private Bitmap orientBitmap(Bitmap bitmap, PhotoMetadata metadata) {
+        if (bitmap == null || (metadata.rotation == 0 && !metadata.flipped)) {
+            return bitmap;
+        }
+        Matrix matrix = new Matrix();
+        if (metadata.flipped) {
+            matrix.setScale(-1, 1);
+        }
+        matrix.postRotate(metadata.rotation);
+        Bitmap oriented = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, false);
+        if (oriented != bitmap) {
+            bitmap.recycle();
+        }
+        return oriented;
+    }
+
+    private static int sampleSize(int width, int height) {
+        int sample = 1;
+        while ((long) width * height > MAX_PREVIEW_PIXELS) {
+            sample *= 2;
+            width /= 2;
+            height /= 2;
+        }
+        return sample;
     }
 
     private void finishSession(String message) {
         ++generation;
-        reviewRequested.set(false);
+        captureSession = false;
+        remoteShutterInProgress = false;
+        remoteShutterButton.setVisibility(View.GONE);
+        updateLocationTracking();
+        reviewRequested.set(null);
+        refreshProgress.setVisibility(View.GONE);
+        clearGallery();
         selectedDevice = null;
         clearPermissionRequest();
         setConnecting(false);
+        showConnectionState("Camera disconnected");
+        renderCameraTelemetry(null);
         reviewButton.setEnabled(false);
+        reviewButton.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         boolean hasPhoto = preview.getDrawable() != null;
-        monitorButton.setEnabled(hasPhoto);
+        boolean hasDashboardPhoto = dashboardCapture() != null;
+        monitorButton.setEnabled(hasDashboardPhoto || hasPhoto);
+        monitorButton.setVisibility(hasDashboardPhoto || hasPhoto ? View.VISIBLE : View.GONE);
         updateStatus(message);
         if (fullscreen.getVisibility() == View.VISIBLE) {
             if (hasPhoto) {
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
             } else {
-                hideFullscreen();
+                showDashboard();
             }
         }
+    }
+
+    private void clearGallery() {
+        galleryRequest.set(null);
+        pendingCopyPaths = Collections.emptyList();
+        BatchCopy disconnectedBatch = batchCopy.getAndSet(null);
+        if (disconnectedBatch != null) {
+            disconnectedBatch.stopping = true;
+            if (!destroyed) {
+                Toast.makeText(this, "Copy interrupted · completed copies stay on your phone", Toast.LENGTH_SHORT).show();
+            }
+        }
+        rawSaveRequest.set(null);
+        rawPathsByStem.clear();
+        if (waitingForRaw) {
+            finishPhotoSave(savingPhoto, false, destroyed ? null : "Camera disconnected before the RAW could be saved");
+        }
+        thumbnailInFlight.set(null);
+        thumbnailRequests.set(Collections.emptyList());
+        cardThumbnails.evictAll();
+        failedThumbnails.clear();
+        cardOpenRequested = false;
+        filteredReview = false;
+        cardReviewPath = null;
+        cameraGallery.clear();
+        if (destroyed) {
+            recentEntries.clear();
+        } else {
+            updateRecentGallery();
+        }
+        updateHistoryControls();
     }
 
     private void clearPermissionRequest() {
@@ -519,8 +2451,8 @@ public final class MainActivity extends Activity {
     }
 
     private void setConnecting(boolean connecting) {
-        connectButton.setEnabled(!connecting);
-        disconnectButton.setEnabled(connecting);
+        connectButton.setVisibility(connecting ? View.GONE : View.VISIBLE);
+        disconnectButton.setVisibility(connecting ? View.VISIBLE : View.GONE);
     }
 
     private boolean isCurrent(int ticket) {
@@ -543,9 +2475,17 @@ public final class MainActivity extends Activity {
         post(ticket, () -> updateStatus(message));
     }
 
+    private void showCaptureReady() {
+        updateStatus(null);
+        log("Ready · press the camera shutter");
+    }
+
     private void updateStatus(String message) {
         status.setText(message);
-        log(message);
+        status.setVisibility(message == null ? View.GONE : View.VISIBLE);
+        if (message != null) {
+            log(message);
+        }
     }
 
     private void log(String message) {
@@ -569,11 +2509,274 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void toggleDiagnostics() {
+        boolean expand = diagnosticsBody.getVisibility() != View.VISIBLE;
+        diagnosticsBody.setVisibility(expand ? View.VISIBLE : View.GONE);
+        diagnosticsButton.setText(expand ? "Connection diagnostics  ⌃" : "Connection diagnostics  ⌄");
+    }
+
+    private void renderLatestCapture(PreviewPhoto photo) {
+        photoTitle.setText(latestCapture == null ? "Card photo" : "Latest capture");
+        emptyPhoto.setVisibility(View.GONE);
+        dashboardInfoButton.setVisibility(View.VISIBLE);
+        dashboardPhoto.setImageBitmap(photo.thumbnail);
+        dashboardPhoto.setVisibility(photo.thumbnail != null ? View.VISIBLE : View.GONE);
+        dashboardPhoto.setContentDescription("Open " + photo.name + " full screen");
+        String mode = photo.metadata.shootingMode;
+        photoShootingMode.setText(photo.rawPreview ? (mode == null ? "RAW preview" : mode + " · RAW preview") : mode);
+        photoShootingMode.setVisibility(mode != null || photo.rawPreview ? View.VISIBLE : View.GONE);
+        renderExposure(photoExposure, photo.metadata.exposure);
+    }
+
+    private String galleryKey(PreviewPhoto photo) {
+        if (!photo.rawPreview && photo.cameraPath != null && photo.cameraSession == generation) {
+            return photo.cameraPath;
+        }
+        return photo.file.getName() + "/" + photo.name;
+    }
+
+    private void updateRecentGallery() {
+        recentEntries.clear();
+        if (latestCapture != null) {
+            recentEntries.put(galleryKey(latestCapture), latestCapture);
+        }
+        for (int i = recentPhotos.size() - 1; i >= 0; i--) {
+            PreviewPhoto photo = recentPhotos.get(i);
+            recentEntries.putIfAbsent(galleryKey(photo), photo);
+        }
+        List<String> recent = new ArrayList<>();
+        List<String> downloaded = new ArrayList<>();
+        recentEntries.forEach((key, photo) -> (photo.downloadedFromGallery ? downloaded : recent).add(key));
+        cameraGallery.setCachedPaths(recent, downloaded);
+    }
+
+    private LinearLayout exposureRow(LinearLayout parent) {
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        scroll.addView(row);
+        parent.addView(scroll, new LinearLayout.LayoutParams(-2, -2));
+        return row;
+    }
+
+    private void renderExposure(LinearLayout row, List<String> labels) {
+        row.removeAllViews();
+        row.setVisibility(labels.isEmpty() ? View.GONE : View.VISIBLE);
+        for (String value : labels) {
+            TextView chip = label(value, 13, WHITE);
+            boolean dashboardChip = row == photoExposure;
+            int inset = dashboardChip ? dp(3) : dp(9);
+            chip.setPadding(inset, dp(4), inset, dp(4));
+            chip.setBackground(surface(0xf0212329, BORDER, 9));
+            LinearLayout.LayoutParams params = dashboardChip ? new LinearLayout.LayoutParams(0, dp(32), 1)
+                    : new LinearLayout.LayoutParams(-2, -2);
+            if (dashboardChip) {
+                chip.setGravity(Gravity.CENTER);
+                chip.setMaxLines(1);
+                chip.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP);
+            }
+            params.setMargins(dp(2), dp(5), dp(2), dp(5));
+            row.addView(chip, params);
+        }
+    }
+
+    private void showPhotoInfo() {
+        if (displayedPhoto != null) {
+            showPhotoInfo(displayedPhoto);
+        }
+    }
+
+    private void showPhotoInfo(PreviewPhoto photo) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = column();
+        body.setPadding(dp(20), dp(8), dp(20), dp(16));
+        scroll.addView(body);
+        TextView addressValue = null;
+        Button retryAddress = null;
+        if (photo.location != null) {
+            addMetadataRow(body, "Location", String.format(Locale.US, "%.5f°, %.5f°",
+                    photo.location.getLatitude(), photo.location.getLongitude()));
+            addressValue = addMetadataRow(body, "Address", "");
+            addressValue.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            retryAddress = button("Retry address lookup", null);
+            addSection(body, retryAddress);
+        }
+        for (String detail : photo.metadata.details) {
+            addMetadataRow(body, detail);
+        }
+        if (photo.width > 0 && photo.height > 0) {
+            addSection(body, label(photo.width + " × " + photo.height
+                    + (photo.rawPreview ? " · Embedded JPEG preview from CR2" : " · JPEG"), 13, MUTED));
+        }
+        if (photo.histogram != null) {
+            addHistogramControls(body, photo);
+        }
+        AlertDialog.Builder info = new AlertDialog.Builder(this)
+                .setTitle(photo.name)
+                .setView(scroll)
+                .setPositiveButton("Done", null);
+        if (!photo.metadata.sections.isEmpty()) {
+            info.setNeutralButton("Detailed metadata", (dialog, which) -> showDetailedMetadata(photo));
+        }
+        AlertDialog dialog = info.show();
+        if (addressValue != null) {
+            showAddress(photo, dialog, addressValue, retryAddress);
+        }
+    }
+
+    private void showAddress(PreviewPhoto photo, AlertDialog dialog, TextView value, Button retry) {
+        boolean lookupAllowed = geotaggingEnabled && captureLocation.hasPermission();
+        retry.setOnClickListener(view -> {
+            if (geotaggingEnabled && captureLocation.hasPermission()) {
+                photo.address = captureLocation.lookUpAddress(photo.location);
+            }
+            showAddress(photo, dialog, value, retry);
+        });
+        CompletableFuture<String> lookup = photo.address;
+        retry.setVisibility(View.GONE);
+        if (lookup.isDone()) {
+            String address = lookup.getNow(null);
+            value.setText(address == null ? "Address unavailable" : address);
+            retry.setVisibility(address == null && lookupAllowed ? View.VISIBLE : View.GONE);
+        } else {
+            value.setText("Looking up address…");
+            lookup.thenRun(() -> main.post(() -> {
+                if (dialog.isShowing() && photo.address == lookup) {
+                    showAddress(photo, dialog, value, retry);
+                }
+            }));
+        }
+    }
+
+    private void showDetailedMetadata(PreviewPhoto photo) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout details = column();
+        details.setPadding(dp(20), dp(4), dp(20), dp(16));
+        scroll.addView(details);
+        List<PhotoMetadata.Section> organized = PhotoDetails.organize(photo.metadata);
+        for (PhotoMetadata.Section section : organized) {
+            LinearLayout group = card();
+            group.addView(heading(section.title, 16));
+            for (String entry : section.entries) {
+                addMetadataRow(group, entry);
+            }
+            addSection(details, group);
+        }
+        if (organized.isEmpty()) {
+            details.addView(label("This JPEG only contains technical fields.", 14, MUTED));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Detailed metadata")
+                .setView(scroll)
+                .setNegativeButton("Back to Info", (dialog, which) -> showPhotoInfo(photo))
+                .setPositiveButton("Technical fields", (dialog, which) -> showTechnicalMetadata(photo))
+                .show();
+    }
+
+    private void showTechnicalMetadata(PreviewPhoto photo) {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout details = column();
+        details.setPadding(dp(20), dp(4), dp(20), dp(16));
+        scroll.addView(details);
+        for (PhotoMetadata.Section section : photo.metadata.sections) {
+            addSection(details, heading(section.title, 16));
+            TextView entries = label(String.join("\n", section.entries), 13, WHITE);
+            entries.setTextIsSelectable(true);
+            entries.setPadding(0, dp(6), 0, dp(6));
+            details.addView(entries);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Technical fields")
+                .setView(scroll)
+                .setNegativeButton("Back to details", (dialog, which) -> showDetailedMetadata(photo))
+                .setPositiveButton("Done", null)
+                .show();
+    }
+
+    private void addMetadataRow(LinearLayout parent, String entry) {
+        int split = entry.indexOf(PhotoDetails.SEPARATOR);
+        if (split >= 0) {
+            addMetadataRow(parent, entry.substring(0, split),
+                    entry.substring(split + PhotoDetails.SEPARATOR.length()));
+        }
+    }
+
+    private TextView addMetadataRow(LinearLayout parent, String name, String text) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.TOP);
+        row.setPadding(0, dp(6), 0, dp(6));
+        TextView key = label(name, 13, MUTED);
+        key.setPadding(0, 0, dp(8), 0);
+        row.addView(key, new LinearLayout.LayoutParams(0, -2, 2));
+        TextView value = label(text, 14, WHITE);
+        row.addView(value, new LinearLayout.LayoutParams(0, -2, 3));
+        parent.addView(row);
+        return value;
+    }
+
+    private void addHistogramControls(LinearLayout body, PreviewPhoto photo) {
+        PhotoHistogram histogram = photo.histogram;
+        addSection(body, heading("Histogram", 18));
+        HistogramView plot = new HistogramView(this, histogram);
+        plot.setBackground(surface(BLACK, BORDER, 9));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(112));
+        size.topMargin = dp(6);
+        body.addView(plot, size);
+        Switch rgb = new Switch(this);
+        rgb.setText("RGB channels");
+        rgb.setMinHeight(dp(48));
+        rgb.setOnCheckedChangeListener((view, enabled) -> plot.showRgb(enabled));
+        body.addView(rgb);
+        Switch clipping = new Switch(this);
+        clipping.setText("Clipping indicators");
+        clipping.setMinHeight(dp(48));
+        body.addView(clipping);
+        TextView values = label(String.format(Locale.getDefault(),
+                "Red highlights   %.1f%%   ·   Blue shadows   %.1f%%\nEstimated from the JPEG preview. Highlights count any channel at 255. Shadows count pixels with all channels at 0.",
+                100.0 * histogram.highlights / histogram.pixelCount,
+                100.0 * histogram.shadows / histogram.pixelCount), 13, MUTED);
+        values.setVisibility(View.GONE);
+        body.addView(values);
+        ImageView map = new ImageView(this);
+        map.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        map.setContentDescription("Clipping map with red highlights and blue shadows");
+        map.setVisibility(View.GONE);
+        body.addView(map, new LinearLayout.LayoutParams(-1, dp(128)));
+        clipping.setOnCheckedChangeListener((view, enabled) -> {
+            if (enabled && map.getDrawable() == null) {
+                map.setImageBitmap(clippingMap(photo.thumbnail));
+            }
+            map.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            values.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        });
+    }
+
+    private Bitmap clippingMap(Bitmap thumbnail) {
+        int width = thumbnail.getWidth();
+        int height = thumbnail.getHeight();
+        int[] pixels = new int[width * height];
+        thumbnail.getPixels(pixels, 0, width, 0, 0, width, height);
+        for (int i = 0; i < pixels.length; i++) {
+            if (PhotoHistogram.isHighlight(pixels[i])) {
+                pixels[i] = 0xfffa4658;
+            } else if (PhotoHistogram.isShadow(pixels[i])) {
+                pixels[i] = 0xff5289f8;
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+    }
+
     private void showFullscreen() {
+        gridOpen = false;
+        cameraGallery.pauseThumbnails();
+        cameraGallery.setVisibility(View.GONE);
         dashboard.setVisibility(View.GONE);
         monitorStatus.setVisibility(preview.getDrawable() == null ? View.VISIBLE : View.GONE);
-        monitorControls.setVisibility(View.GONE);
+        if (fullscreen.getVisibility() != View.VISIBLE) {
+            setMonitorControlsVisible(false);
+        }
         fullscreen.setVisibility(View.VISIBLE);
+        fullscreen.requestApplyInsets();
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
@@ -586,9 +2789,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void hideFullscreen() {
-        fullscreen.setVisibility(View.GONE);
-        dashboard.setVisibility(View.VISIBLE);
+    private void restoreSystemBars() {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
@@ -601,8 +2802,11 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (fullscreen.getVisibility() == View.VISIBLE) {
-            hideFullscreen();
+        if (gridOpen && cameraGallery.endSelection()) {
+            return;
+        }
+        if (fullscreen.getVisibility() == View.VISIBLE || cameraGallery.getVisibility() == View.VISIBLE) {
+            showDashboard();
         } else {
             super.onBackPressed();
         }
@@ -611,11 +2815,25 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        dashboardBackdropShade.animate().cancel();
+        captureLocation.close();
         ++generation;
+        clearGallery();
+        PreviewPhoto capture = latestCapture;
+        latestCapture = null;
+        discardPhoto(capture);
+        setDisplayedPhoto(null);
+        while (!recentPhotos.isEmpty()) {
+            discardPhoto(recentPhotos.remove(recentPhotos.size() - 1));
+        }
+        if (choosingDestination) {
+            finishPhotoSave(savingPhoto, false, null);
+        }
         clearPermissionRequest();
         unregisterReceiver(permissionReceiver);
-        unregisterReceiver(detachReceiver);
+        unregisterReceiver(usbAttachmentReceiver);
         worker.shutdown();
+        photoStorage.shutdown();
         super.onDestroy();
     }
 
@@ -634,16 +2852,112 @@ public final class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(size);
+        view.setTypeface(BODY_FACE);
         view.setTextColor(color);
         return view;
+    }
+
+    private TextView heading(String text, int size) {
+        TextView view = label(text, size, WHITE);
+        view.setTypeface(MEDIUM_FACE);
+        return view;
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private LinearLayout card() {
+        LinearLayout view = column();
+        view.setPadding(dp(14), dp(12), dp(14), dp(12));
+        view.setBackground(surface(GRAPHITE, BORDER, 15));
+        return view;
+    }
+
+    private void addSection(LinearLayout parent, View view) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(12);
+        parent.addView(view, params);
+    }
+
+    private void addAction(LinearLayout parent, View view) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        params.leftMargin = dp(3);
+        params.rightMargin = dp(3);
+        parent.addView(view, params);
+    }
+
+    private GradientDrawable surface(int fill, int border, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setStroke(dp(1), border);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private RippleDrawable touchSurface(int fill, int border, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x28ffffff), surface(fill, border, radius), null);
     }
 
     private Button button(String text, View.OnClickListener action) {
         Button view = new Button(this);
         view.setAllCaps(false);
         view.setText(text);
+        view.setTextSize(ACTION_TEXT);
+        view.setTypeface(MEDIUM_FACE);
+        view.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}},
+                new int[]{DISABLED, WHITE}));
+        view.setMinWidth(dp(BUTTON_HEIGHT));
+        view.setMinimumWidth(dp(BUTTON_HEIGHT));
+        view.setMinimumHeight(dp(BUTTON_HEIGHT));
+        view.setPadding(dp(8), 0, dp(8), 0);
+        view.setStateListAnimator(null);
+        view.setBackground(touchSurface(CONTROL, BORDER, BUTTON_RADIUS));
         view.setOnClickListener(action);
         return view;
+    }
+
+    private void addReviewAction(Button action) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.setMarginStart(dp(REVIEW_GAP_DP) / 2);
+        params.setMarginEnd(dp(REVIEW_GAP_DP) / 2);
+        monitorControls.addView(action, params);
+    }
+
+    private Button reviewAction(String text, int icon, int color, View.OnClickListener action) {
+        Button view = button(text, action);
+        view.setMinimumWidth(dp(56));
+        view.setTextSize(SMALL_TEXT);
+        view.setIncludeFontPadding(false);
+        view.setPadding(dp(8), dp(5), dp(8), dp(5));
+        view.setCompoundDrawablePadding(dp(3));
+        reviewIcon(view, icon, color);
+        return view;
+    }
+
+    private Button reviewArrow(String description, int icon, View.OnClickListener action) {
+        Button view = reviewAction("", icon, WHITE, action);
+        view.setMinimumWidth(dp(BUTTON_HEIGHT));
+        view.setTextSize(1);
+        view.setCompoundDrawablePadding(0);
+        view.setContentDescription(description);
+        view.setTooltipText(description);
+        return view;
+    }
+
+    private void reviewIcon(Button view, int icon, int color) {
+        ColorStateList tint = new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}},
+                new int[]{DISABLED, color});
+        view.setCompoundDrawablesRelativeWithIntrinsicBounds(0, icon, 0, 0);
+        view.setCompoundDrawableTintList(tint);
+        view.setTextColor(tint);
+    }
+
+    private void decorateButton(Button button, int icon) {
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        button.setCompoundDrawablePadding(dp(6));
     }
 
     private int dp(float value) {

@@ -1,20 +1,87 @@
 # 5D Link
 
-**0.3.0** opens a landscape monitor after PC Connect is ready and waits for shot events without repeatedly scanning the card.
+**0.4.29** builds on **0.4.24** and gives the PC Connect dashboard a single red **Shutter** button with a circular shutter icon. Confirm to take one photo on the camera.
+
+**0.4.24** keeps the dashboard visible when the EOS 5D connects in PC Connect. The first incoming photo opens in full screen. You can also tap **Full screen** to open the monitor before taking a shot.
+
+**0.4.23** tests capturing a single remote shot to the CF card without sending the key-lock command on the original EOS 5D in PC Connect. The diagnostic build confirmed that the camera rejects the corresponding unlock both before and after remote exit. The app still exits remote mode after the shot and reopens the USB session once if cleanup fails. Recovery never repeats the shutter command.
+
+**0.4.22** adds targeted EOS 5D remote-shutter diagnostics. If key unlock fails, the log records whether the USB write failed, the reply was incomplete or missing, or the camera returned an error status. It also records whether the driver still considered remote mode active during that attempt. The one-shot capture and automatic reconnect behavior are unchanged.
+
+**0.4.21** automatically connects when Android detects the EOS 5D while the app is open or already attached when the app starts. Android may ask to open 5D Link or allow USB access. After a manual disconnect or denied permission, tap **Connect** to retry with the same cable, or unplug and reconnect it. The experimental remote shutter now exits remote mode before retrying a pending key unlock. The single reconnect fallback remains available.
+
+**0.4.20** attempts one USB session reopen when remote-shutter cleanup fails, then checks for photos added since the attempt. The shutter command is never repeated during recovery. Diagnostics distinguish capture, key unlock, and remote-exit results.
+
+**0.4.19** adds an experimental, single-shot **Remote shutter** test for the original EOS 5D in **PC Connect**. Confirm **Take photo** to write one shot to the CF card. The app releases the remote session after each attempt and uses the existing JPEG/CR2 preview flow.
+
+**0.4.18** shows reported CF-card space and the legacy Canon battery condition on the dashboard. Readings update at connection and pull-to-refresh. In Gallery, load the card, tap **Select**, choose JPEGs, then tap **Copy**. Batch copy saves the original JPEGs. Stop keeps copies that have already completed.
+
+**0.4.17** adds separate **Save JPEG** and **Save RAW** controls. Save RAW appears when the captured CR2 or a matching CR2 on the camera is known. On Android 10 and later, original CR2 files go to **Download/5D Link**.
+
+**0.4.16** moves the Orientation icon beside **Full screen** in Latest capture. Orientation is available before you take a photo.
+
+**0.4.15** simplifies the dashboard connection card. The mode line and empty refresh message are gone, and the Orientation icon sits beside the app title.
+
+**0.4.14** brightens the EOS 5D dashboard image with a short fade once the camera connects. Delete is available for JPEGs received from the current camera session, including the latest capture. Deletion still requires confirmation and leaves saved phone copies in place.
+
+**0.4.13** adds an EOS 5D photo behind the dashboard header and a shared graphite palette, typography and control sizes. Pull down from the top of the dashboard to check for new card photos in place. While disconnected, the same gesture checks for a supported USB camera.
+
+**0.4.12** shows recent shots and loaded CF-card JPEGs in the same gallery and swipe sequence. Use **Load from camera** to add the card. The viewer has direct **Dashboard** and **Gallery** buttons, and Android Back from the viewer goes to the dashboard.
+
+**0.4.11** combines photo review in one Gallery. Latest capture opens directly in the viewer, with the same newest-first order as **Recent**. Choose **On camera** to browse JPEGs on the CF card.
+
+**0.4.10** groups repeated Canon file notifications without filenames into one bounded recovery cycle. Camera gallery tiles fall back to previews made from the full JPEG when an embedded thumbnail is unavailable, with a concise diagnostic if both attempts fail.
+
+**0.4.9** shows the address lookup at the top of **Info** before saving, formats partial addresses returned by Android, and lets you retry when lookup is unavailable.
+
+**0.4.8** adds space between full-screen controls and optional GPS geotagging. Turn on **GPS geotagging** from the dashboard and allow Android location access. While 5D Link is in the foreground in PC Connect, it uses a recent phone location for new capture events. **Info** shows the coordinates and any address returned by Android. **Save** embeds them in the phone’s JPEG copy, including JPEGs saved from RAW previews. Address lookup may require a network connection. With a location fix and no address, the copy still includes coordinates. With the option off or no fresh fix, the app saves as before.
+
+**0.4.7** keeps a back control and connection status at the top of the photo viewer. Tap the photo for a bottom action bar with Save, Info, and applicable zoom and deletion controls. The arrows and swipe gestures both browse the current sequence.
+
+**0.4.6** opens the camera gallery as a full-screen thumbnail grid. Tap a photo, swipe through the current gallery results, or tap the viewer to reveal **Delete**. Deleting requires confirmation and removes only the named JPEG from the CF card.
+
+**0.4.5** starts a detected RAW transfer after the first card check when a companion JPEG is absent. **Info** reads detailed EXIF and Canon MakerNotes from the original CR2.
+
+**0.4.4** handles CR2 capture events as well as JPEG events. A JPEG companion takes priority, and RAW-only captures can display the camera's embedded JPEG. A new shot replaces an older photo in the full-screen monitor.
+
+**0.4.3** organizes detailed metadata into exposure and lighting, focus and drive, camera and lens, and image and color. Raw MakerNote arrays and wire-format details are available under **Technical fields**.
+
+**0.4.2** puts the searchable camera gallery on the dashboard, shrinks the review controls, and shows the recorded shooting mode in **Latest capture** and **Info**.
+
+**0.4.1** expands **Info** with readable EXIF and Canon MakerNotes from the original JPEG and adds a searchable **Camera gallery** for JPEGs already on the CF card.
+
+**0.4.0** adds a graphite review dashboard, a recent-capture gallery, exposure settings read from original JPEGs, and locally calculated luminance, RGB, and clipping views.
+
+**0.3.4** adds browsing for the five most recent previews, a **100%** focus check, an in-app orientation setting, and an always-visible connection indicator.
+
+**0.3.3** lets you save an original JPEG from the preview to your phone.
+
+**0.3.2** labels Print/PTP as review only and shows progress during manual card checks. Diagnostics identify when an unresolved capture triggers a recovery scan.
+
+**0.3.1** opens a full-screen monitor in portrait or landscape after PC Connect is ready. Enable Android auto-rotate to switch orientations by turning the phone. The capture session stays open during rotation.
 
 Android USB tethered JPEG preview for the original Canon EOS 5D and an ARM64 phone such as the POCO F4. The app uses Android USB Host permission and requires no root or network access.
 
 ## Test with the camera
 
 1. Insert a CompactFlash card, set the camera to JPEG or RAW+JPEG, and select **Communication → PC Connect** in the camera menu. Close any other camera apps on the phone.
-2. Connect the camera through a USB OTG adapter. Open 5D Link, tap **Connect**, and grant the Android USB prompt.
-3. Confirm the log shows `04A9:3101`, the legacy `canon` driver, the Android file descriptor wrap, the USB interface claim, a successful camera protocol handshake, and a successful storage listing. Wait for **Ready**.
-4. The phone opens an immersive landscape monitor once the connection is ready. Press the physical shutter to show the new JPEG. The complete frame fits the display. Pinch or double-tap to zoom, or tap once and choose **Controls** to return to the connection screen.
-5. If an image is missed, choose **Controls → Check card**. Use **Copy** in Connection diagnostics to capture the device mode and last checkpoint. For review in **Print/PTP** (`04A9:3102`), disconnect the cable before switching modes and use **Check card** after connecting.
+2. Connect the camera through a phone USB OTG adapter and a 5-pin USB Mini-B data cable. Open 5D Link, tap **Connect**, and grant the Android USB prompt.
+3. Expand **Connection diagnostics** to confirm the log shows `04A9:3101`, the legacy `canon` driver, the Android file descriptor wrap, the USB interface claim, a successful camera protocol handshake, and a successful storage listing. Wait for **Ready**.
+4. The phone opens an immersive monitor once the connection is ready. Press the physical shutter to show the new JPEG after transfer and decoding. The complete frame fits the current orientation. Pinch or double-tap to zoom, or tap once and choose **Dashboard** to return to the connection screen.
+5. If an image is missed, choose **Dashboard → Check card**. Use **Copy log** in **Connection diagnostics** to capture the device mode and last checkpoint. For review in **Print/PTP** (`04A9:3102`), disconnect the cable before switching modes and use **Check card** after connecting.
+6. With auto-rotate enabled, rotate the phone while waiting for a shot and again while reviewing one. Confirm the session stays connected, the full image refits, and the next shot still appears automatically. After initial card activity settles, leave the camera idle for 15 seconds and check the CF access lamp.
+7. To keep a photo, tap the preview once and choose **Save**. On Android 10 and later it appears in the gallery under **Pictures/5D Link**. On Android 8 or 9, choose a local folder in the file picker. You can also save the last preview after disconnecting the camera.
+8. Tap a dashboard thumbnail to open the photo, or swipe right for an older photo and left for a newer one while the full image fits the screen. Tap once to show **Older**, **Newer**, **100%**, **Info**, and **Save**. Choose **100%** to check focus at actual pixel size, then **Fit** to show the complete image. **Info** shows available EXIF details and the luminance histogram, with options for RGB and a clipping map. The map estimates clipping in the decoded JPEG preview. The five most recent captures are available until you exit. Review and saving work after USB disconnect.
+9. From the connection screen, open **Orientation** and choose **Follow phone**, **Portrait**, or **Landscape**. Follow phone uses Android's rotation setting. The other two choices keep the app in that orientation and are remembered across launches.
+10. Tap **Info** on the dashboard or preview for exposure settings, capture time, and the histogram. The capture date and time use the original EXIF values, including the camera's subsecond and time-zone offset values when present. Tap **Detailed metadata** for grouped camera settings, then **Technical fields** for low-level EXIF and MakerNotes. The saved JPEG keeps the original metadata bytes.
+11. To review older JPEGs, connect the camera and tap **Gallery** on the dashboard. The app loads the CF card's JPEGs into a grid. **Refresh** reads the card again. Search by filename or folder, then tap a tile to open it. From the viewer, swipe right for older photos, left for newer ones, or tap **Gallery** to return to the grid. Listing a large card can take a minute or more in Print/PTP.
+12. To delete a JPEG, open it from the gallery, tap the viewer to reveal **Delete**, and confirm the exact path. This permanently removes that JPEG from the camera card. Any RAW companion and saved phone copies remain separate.
 
-PC Connect allowed the original EOS 5D to save and transfer a photo after a physical shutter press on the tested POCO F4. The same camera would not take a photo while connected in Print/PTP. 5D Link does not issue a shutter-release or card-delete command.
+PC Connect allowed the original EOS 5D to save and transfer a photo after a physical shutter press on the tested POCO F4. The same camera would not take a photo while connected in Print/PTP. The app leaves the shutter to the camera. Card deletion is available only for a JPEG you explicitly confirm in the gallery.
 
 **Diagnosis:** Detection confirms enumeration only. A successful descriptor wrap and interface claim establish the transport. A successful handshake confirms a camera protocol exchange. **Ready** follows a readable storage scan. A **Preview** log entry with the byte count and decoded dimensions confirms receipt of a JPEG.
+
+The preview log measures the time from starting the download to accepting the review image. To measure shutter-to-preview time, also account for the camera saving the JPEG and sending the event.
 
 ## Components
 
@@ -25,7 +92,13 @@ PC Connect allowed the original EOS 5D to save and transfer a photo after a phys
 
 The app holds its authorized `UsbDeviceConnection` open while libusb borrows the descriptor. libusb runs with discovery disabled and the native adapter restricts driver selection to the reported VID/PID. The camera worker serializes capture-event reads, CF scans, transfers, and teardown.
 
-In PC Connect, 5D Link records existing DCIM JPEG paths on connection and then waits for file-added events. It checks DCIM once to recover an unresolved shot, or when you choose **Check card**. CF-card and USB speed determine how long scans and transfers take. The camera's red access lamp can blink during these operations and while the camera saves a shot. The app downloads the full JPEG up to 32 MiB, decodes it locally and removes the temporary cache copy. It retains the latest preview in memory.
+In PC Connect, 5D Link records existing DCIM JPEG and CR2 paths on connection and waits for file-added events. Named JPEGs open directly. When a CR2 is reported, the app checks the card once for a companion JPEG before downloading the CR2. The app retries the scan only if a preview is unavailable or cannot be opened, with no periodic card scans between shots. **Check card** also runs on demand. The original 5D rejected a direct CR2 thumbnail request in hardware testing, so the app downloads the CR2 once and extracts an embedded JPEG locally. **Info** reads settings and technical fields from the CR2 before it is removed from the cache. The app labels RAW previews and saves them as `_preview.jpg`, leaving the original CR2 on the card. Use JPEG or RAW+JPEG for full-size JPEG review.
+
+CF-card and USB speed determine how long scans and transfers take. The red access lamp can blink during these operations and while the camera saves a shot. A normal JPEG download preserves the original bytes and EXIF, and **Save to phone** uses the cached file without rereading the camera. Optional geotagging adds metadata to the saved copy without recompressing the JPEG.
+
+**Camera gallery** uses the serialized camera worker in both USB modes. It lists JPEGs on demand and loads thumbnails for visible tiles. If a camera thumbnail is unavailable, it can read that JPEG and downsample it locally. Gallery swipes follow the current search results. The delete action is scoped to one confirmed, unprotected JPEG path and updates the grid after the camera reports success. AndroidX ExifInterface reads the exposure summary from the original file. Metadata Extractor reads the detailed EXIF directories, GPS when present, and documented Canon MakerNotes. The app displays readable values and leaves unsupported MakerNotes in the unchanged original JPEG.
+
+The shooting-mode badge prefers Canon's recorded exposure mode and easy mode, then falls back to EXIF Exposure Program for P, Tv, Av, or M. A Canon Bulb code or recorded Bulb duration distinguishes B from M. The original 5D's C position can recall settings from another shooting mode. The app shows a recorded exposure mode and leaves C unlabeled when the file cannot identify the dial position. [Canon MakerNote field reference](https://exiftool.org/TagNames/Canon.html#CameraSettings)
 
 ## Build
 
@@ -44,3 +117,19 @@ The corresponding source archives in `native/vendor` include their original lice
 - [libgphoto2 2.5.31](https://github.com/gphoto/libgphoto2/tree/v2.5.31)
 - [libusb 1.0.28](https://github.com/libusb/libusb/tree/v1.0.28)
 - [GNU libtool 2.4.7 / libltdl](https://www.gnu.org/software/libtool/)
+
+## Remote shutter research
+
+The pinned legacy Canon driver lists the original EOS 5D in PC Connect mode (`04A9:3101`) as `CAP_SUP`. Its `camera_capture` method calls `canon_int_capture_image`, which starts remote control and changes the capture transfer mode. This is separate from the app's verified physical-shutter event flow. The bundled library exports `gp_camera_capture`. This Android app has no remote-capture bridge, and remote capture on the EOS 5D and POCO F4 has not been tested.
+
+A separate hardware experiment would need to verify capture to CF, JPEG retrieval, recovery from autofocus or camera-busy errors, and reliable return to physical-shutter monitoring. The current interface exposes no remote shooting, battery or card-capacity controls. **Check card** uses the existing read-only JPEG listing and review path. No features depend on the upstream driver's advertised abilities alone.
+
+- [EOS 5D model entry](https://github.com/gphoto/libgphoto2/blob/v2.5.31/camlibs/canon/canon.c#L295)
+- [Legacy capture entry point](https://github.com/gphoto/libgphoto2/blob/v2.5.31/camlibs/canon/library.c#L584-L601)
+- [Legacy remote capture flow](https://github.com/gphoto/libgphoto2/blob/v2.5.31/camlibs/canon/canon.c#L1440-L1520)
+
+## Future composite video experiment
+
+The Canon VC-100 can carry the EOS 5D's composite video output to an EasyCAP capture adapter. This would capture the camera's playback display at composite video resolution. The 5D Classic has no Live View, and the USB Mini-B connection is still the path for full-resolution JPEGs.
+
+EasyCAP models use several chipsets. Before adding a video input, check the actual adapter's USB ID and whether it streams on the POCO F4. The UTV007 commonly uses USB ID `1b71:3002` and Linux's `usbtv` driver. Capture on Android needs compatible driver support or a separate USB capture implementation. 5D Link currently supports the Canon USB photo connection.

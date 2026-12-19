@@ -7,19 +7,33 @@ import android.graphics.RectF;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.ViewConfiguration;
 import android.widget.ImageView;
+
+import java.util.function.IntConsumer;
 
 final class ZoomImageView extends ImageView {
     private final Matrix transform = new Matrix();
     private final RectF bounds = new RectF();
     private final ScaleGestureDetector pinch;
     private final GestureDetector gestures;
+    private final IntConsumer browse;
+    private final Runnable zoomChanged;
+    private final float swipeThreshold;
+    private float startX;
+    private float startY;
+    private boolean canSwipe;
+    private float fitScale = 1;
+    private boolean upscaleToFit;
     private float zoom = 1;
 
-    ZoomImageView(Context context) {
+    ZoomImageView(Context context, IntConsumer browse, Runnable zoomChanged) {
         super(context);
+        this.browse = browse;
+        this.zoomChanged = zoomChanged;
+        swipeThreshold = ViewConfiguration.get(context).getScaledTouchSlop() * 4f;
         setScaleType(ScaleType.MATRIX);
-        setContentDescription("Camera monitor. Tap for controls. Pinch or double-tap to zoom.");
+        setContentDescription("Camera monitor. Tap for controls. Swipe through photos at Fit. Pinch or double-tap to zoom.");
         pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
@@ -56,9 +70,24 @@ final class ZoomImageView extends ImageView {
         });
     }
 
-    void setPhoto(Bitmap bitmap) {
+    void setPhoto(Bitmap bitmap, boolean upscaleToFit) {
+        // Use bitmap pixels as drawable units, independent of phone display density.
+        this.upscaleToFit = upscaleToFit;
+        bitmap.setDensity(Bitmap.DENSITY_NONE);
         setImageBitmap(bitmap);
         fit();
+    }
+
+    boolean isFit() {
+        return zoom == 1;
+    }
+
+    void toggleActualPixels() {
+        if (isFit()) {
+            zoomTo(1 / fitScale, getWidth() / 2f, getHeight() / 2f);
+        } else {
+            fit();
+        }
     }
 
     @Override
@@ -73,20 +102,25 @@ final class ZoomImageView extends ImageView {
         }
         float width = getDrawable().getIntrinsicWidth();
         float height = getDrawable().getIntrinsicHeight();
-        float fit = Math.min(getWidth() / width, getHeight() / height);
+        fitScale = Math.min(getWidth() / width, getHeight() / height);
+        if (!upscaleToFit) {
+            fitScale = Math.min(1, fitScale);
+        }
         zoom = 1;
-        transform.setScale(fit, fit);
+        transform.setScale(fitScale, fitScale);
         constrain();
+        zoomChanged.run();
     }
 
     private void zoomTo(float requested, float x, float y) {
         if (getDrawable() == null) {
             return;
         }
-        float next = Math.max(1, Math.min(6, requested));
+        float next = Math.max(1, Math.min(Math.max(6, 1 / fitScale), requested));
         transform.postScale(next / zoom, next / zoom, x, y);
         zoom = next;
         constrain();
+        zoomChanged.run();
     }
 
     private void constrain() {
@@ -110,8 +144,24 @@ final class ZoomImageView extends ImageView {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            canSwipe = isFit();
+            startX = event.getX();
+            startY = event.getY();
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) {
+            canSwipe = false;
+        }
         pinch.onTouchEvent(event);
         gestures.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP && canSwipe && isFit()) {
+            float dx = event.getX() - startX;
+            float dy = event.getY() - startY;
+            if (Math.abs(dx) >= swipeThreshold && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                browse.accept(dx > 0 ? -1 : 1);
+            }
+            canSwipe = false;
+        }
         return true;
     }
 }

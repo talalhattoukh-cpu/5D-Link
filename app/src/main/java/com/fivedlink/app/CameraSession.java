@@ -46,21 +46,38 @@ final class CameraSession implements AutoCloseable {
         }
     }
 
-    int storageCount() throws IOException {
-        return storageCountNative(handle);
+    long[] telemetry(boolean legacyCanon) {
+        return telemetryNative(handle, legacyCanon);
     }
 
     String[] scan() throws IOException {
-        return scanNative(handle);
+        return scanNative(handle, false);
     }
 
-    /** A JPEG path, an empty string for an unresolved capture, or null when idle. */
+    String[] scanCaptures() throws IOException {
+        return scanNative(handle, true);
+    }
+
+    /** An image path, an empty string for an unresolved capture, or null when idle. */
     String waitForPhotoEvent(int timeoutMs) throws IOException {
         return waitNative(handle, timeoutMs);
     }
 
+    /** One still written to the camera card, with an empty path if the driver cannot name it. */
+    String captureToCard() throws IOException {
+        return captureToCardNative(handle);
+    }
+
     void download(String cameraPath, File destination) throws IOException {
-        downloadNative(handle, cameraPath, destination.getAbsolutePath());
+        downloadNative(handle, cameraPath, destination.getAbsolutePath(), false);
+    }
+
+    void downloadJpegThumbnail(String cameraPath, File destination) throws IOException {
+        downloadNative(handle, cameraPath, destination.getAbsolutePath(), true);
+    }
+
+    void deleteJpeg(String cameraPath) throws IOException {
+        deleteJpegNative(handle, cameraPath);
     }
 
     @Override
@@ -82,9 +99,12 @@ final class CameraSession implements AutoCloseable {
 
     private native long openNative(int fd, int productId, String nativeDir, String filesDir)
             throws IOException;
-    private native int storageCountNative(long handle) throws IOException;
-    private native String[] scanNative(long handle) throws IOException;
+    private native long[] telemetryNative(long handle, boolean legacyCanon);
+    private native String[] scanNative(long handle, boolean includeRaw) throws IOException;
     private native String waitNative(long handle, int timeoutMs) throws IOException;
-    private native void downloadNative(long handle, String path, String destination) throws IOException;
+    private native String captureToCardNative(long handle) throws IOException;
+    private native void downloadNative(long handle, String path, String destination, boolean embeddedPreview)
+            throws IOException;
+    private native void deleteJpegNative(long handle, String path) throws IOException;
     private native void closeNative(long handle);
 }
