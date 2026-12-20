@@ -508,7 +508,7 @@ done:
 }
 
 JNIEXPORT void JNICALL
-Java_com_fivedlink_app_CameraSession_deleteJpegNative(JNIEnv *env, jobject frontend, jlong handle,
+Java_com_fivedlink_app_CameraSession_deleteCameraFileNative(JNIEnv *env, jobject frontend, jlong handle,
                                                      jstring camera_path) {
     (void) frontend;
     Session *session = get_session(env, handle);
@@ -516,11 +516,11 @@ Java_com_fivedlink_app_CameraSession_deleteJpegNative(JNIEnv *env, jobject front
     if (!path)
         return;
     const char *separator = strrchr(path, '/');
-    const char *stage = "Validating JPEG delete path";
+    const char *stage = "Validating camera file delete path";
     int result = GP_ERROR_BAD_PARAMETERS;
     // The legacy driver's destination buffer is 300 bytes. Keep the whole folder in range.
     char folder[240];
-    if (*path == '/' && separator && is_jpeg(separator + 1) &&
+    if (*path == '/' && separator && (is_jpeg(separator + 1) || is_raw(separator + 1)) &&
             (size_t) (separator - path) < sizeof(folder) && !strchr(path, '\\') &&
             !strstr(path, "//") && !strstr(path, "/./") && !strstr(path, "/../")) {
         if (separator == path) {
@@ -536,10 +536,10 @@ Java_com_fivedlink_app_CameraSession_deleteJpegNative(JNIEnv *env, jobject front
         if (result >= GP_OK) {
             if ((info.file.fields & GP_FILE_INFO_PERMISSIONS) &&
                     !(info.file.permissions & GP_FILE_PERM_DELETE)) {
-                stage = "Camera JPEG is protected";
+                stage = "Camera file is protected";
                 result = GP_ERROR_NOT_SUPPORTED;
             } else {
-                stage = "Deleting JPEG from CF card";
+                stage = "Deleting camera file from CF card";
                 result = gp_camera_file_delete(session->camera, folder, separator + 1, session->context);
             }
         }

@@ -76,8 +76,8 @@ final class CameraSession implements AutoCloseable {
         downloadNative(handle, cameraPath, destination.getAbsolutePath(), true);
     }
 
-    void deleteJpeg(String cameraPath) throws IOException {
-        deleteJpegNative(handle, cameraPath);
+    void deleteCameraFile(String cameraPath) throws IOException {
+        deleteCameraFileNative(handle, cameraPath);
     }
 
     @Override
@@ -105,6 +105,6 @@ final class CameraSession implements AutoCloseable {
     private native String captureToCardNative(long handle) throws IOException;
     private native void downloadNative(long handle, String path, String destination, boolean embeddedPreview)
             throws IOException;
-    private native void deleteJpegNative(long handle, String path) throws IOException;
+    private native void deleteCameraFileNative(long handle, String path) throws IOException;
     private native void closeNative(long handle);
 }

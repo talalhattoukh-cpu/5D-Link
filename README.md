@@ -1,6 +1,8 @@
 # 5D Link
 
-[Download the 5D Link 0.4.31 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.31-debug.apk)
+**0.4.32** enables Delete for RAW (CR2) captures as well as JPEGs in all shooting modes. Confirmation names the exact file on the CF card. A RAW+JPEG pair is deleted one file at a time.
+
+[Download the 5D Link 0.4.32 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.32-debug.apk)
 
 **0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
 
@@ -102,7 +104,7 @@ In PC Connect, 5D Link records existing DCIM JPEG and CR2 paths on connection an
 
 CF-card and USB speed determine how long scans and transfers take. The red access lamp can blink during these operations and while the camera saves a shot. A normal JPEG download preserves the original bytes and EXIF, and **Save to phone** uses the cached file without rereading the camera. Optional geotagging adds metadata to the saved copy without recompressing the JPEG.
 
-**Camera gallery** uses the serialized camera worker in both USB modes. It lists JPEGs on demand and loads thumbnails for visible tiles. If a camera thumbnail is unavailable, it can read that JPEG and downsample it locally. Gallery swipes follow the current search results. The delete action is scoped to one confirmed, unprotected JPEG path and updates the grid after the camera reports success. AndroidX ExifInterface reads the exposure summary from the original file. Metadata Extractor reads the detailed EXIF directories, GPS when present, and documented Canon MakerNotes. The app displays readable values and leaves unsupported MakerNotes in the unchanged original JPEG.
+**Camera gallery** uses the serialized camera worker in both USB modes. It lists JPEGs on demand and loads thumbnails for visible tiles. If a camera thumbnail is unavailable, it can read that JPEG and downsample it locally. Gallery swipes follow the current search results. The delete action is scoped to one confirmed, unprotected JPEG or CR2 path and updates the grid after the camera reports success. AndroidX ExifInterface reads the exposure summary from the original file. Metadata Extractor reads the detailed EXIF directories, GPS when present, and documented Canon MakerNotes. The app displays readable values and leaves unsupported MakerNotes in the unchanged original JPEG.
 
 The shooting-mode badge prefers Canon's recorded exposure mode and easy mode, then falls back to EXIF Exposure Program for P, Tv, Av, or M. A Canon Bulb code or recorded Bulb duration distinguishes B from M. The original 5D's C position can recall settings from another shooting mode. The app shows a recorded exposure mode and leaves C unlabeled when the file cannot identify the dial position. [Canon MakerNote field reference](https://exiftool.org/TagNames/Canon.html#CameraSettings)
 

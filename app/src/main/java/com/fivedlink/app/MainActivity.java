@@ -1494,12 +1494,12 @@ public final class MainActivity extends Activity {
             });
         } else if (request.action == GalleryAction.DELETE) {
             try {
-                camera.deleteJpeg(request.path);
+                camera.deleteCameraFile(request.path);
                 failures.remove(request.path);
                 post(ticket, () -> cardPhotoDeleted(request.path));
             } catch (IOException e) {
                 postLog(ticket, e.getMessage());
-                post(ticket, () -> finishGalleryRequest("Could not delete JPEG · see diagnostics"));
+                post(ticket, () -> finishGalleryRequest("Could not delete camera file · see diagnostics"));
             }
         } else {
             try {
@@ -1731,12 +1731,13 @@ public final class MainActivity extends Activity {
 
     private String deletableCameraPath() {
         PreviewPhoto photo = displayedPhoto;
-        if (selectedDevice == null || photo == null || photo.rawPreview || photo.cameraSession != generation
+        if (selectedDevice == null || photo == null || photo.cameraSession != generation
                 || photo.cameraPath == null) {
             return null;
         }
         String name = photo.cameraPath.toLowerCase(Locale.ROOT);
-        return name.endsWith(".jpg") || name.endsWith(".jpeg") ? photo.cameraPath : null;
+        return name.endsWith(".jpg") || name.endsWith(".jpeg") || CaptureRecovery.isRaw(name)
+                ? photo.cameraPath : null;
     }
 
     private void confirmCardDelete() {
@@ -1746,12 +1747,13 @@ public final class MainActivity extends Activity {
         }
         PreviewPhoto photo = displayedPhoto;
         int ticket = generation;
+        String format = CaptureRecovery.isRaw(path) ? "RAW (CR2)" : "JPEG";
         new AlertDialog.Builder(this)
                 .setTitle("Delete from camera?")
-                .setMessage("Permanently delete this JPEG from the CF card?\n\n" + path
-                        + "\n\nAny saved copy on your phone stays there.")
+                .setMessage("Permanently delete this " + format + " file from the CF card?\n\n" + path
+                        + "\n\nOnly this file will be deleted. Any saved copy on your phone stays there.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete JPEG", (dialog, which) -> {
+                .setPositiveButton("Delete " + format, (dialog, which) -> {
                     if (isCurrent(ticket) && displayedPhoto == photo && fullscreen.isShown()
                             && path.equals(deletableCameraPath())) {
                         requestGallery(GalleryAction.DELETE, path);
@@ -1763,6 +1765,9 @@ public final class MainActivity extends Activity {
     private void cardPhotoDeleted(String path) {
         int index = cameraGallery.reviewOrder(filteredReview).indexOf(path);
         cameraGallery.removeFile(path);
+        if (CaptureRecovery.isRaw(path)) {
+            rawPathsByStem.remove(CaptureRecovery.stem(path));
+        }
         cardThumbnails.remove(path);
         failedThumbnails.remove(path);
         PreviewPhoto previousCapture = latestCapture;
@@ -1810,8 +1815,8 @@ public final class MainActivity extends Activity {
         }
         updateRecentGallery();
         finishGalleryRequest(null);
-        log("Deleted JPEG from card: " + path);
-        Toast.makeText(this, "JPEG deleted from CF card", Toast.LENGTH_SHORT).show();
+        log("Deleted camera file from card: " + path);
+        Toast.makeText(this, "File deleted from CF card", Toast.LENGTH_SHORT).show();
         if (deletedDisplayedPhoto) {
             cardReviewPath = null;
         }
