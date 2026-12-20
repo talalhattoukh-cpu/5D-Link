@@ -1,5 +1,9 @@
 # 5D Link
 
+**0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
+
+**0.4.30** adds the silver-and-red 5D Link artwork as the Android app icon and a portrait/landscape welcome screen. Tap **Open dashboard** to continue. Connecting the EOS 5D by USB opens the camera dashboard directly.
+
 **0.4.29** builds on **0.4.24** and gives the PC Connect dashboard a single red **Shutter** button with a circular shutter icon. Confirm to take one photo on the camera.
 
 **0.4.24** keeps the dashboard visible when the EOS 5D connects in PC Connect. The first incoming photo opens in full screen. You can also tap **Full screen** to open the monitor before taking a shot.
