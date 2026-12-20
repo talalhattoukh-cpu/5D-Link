@@ -20,6 +20,13 @@ final class RawPreview {
             throw new IOException("No embedded JPEG found. Choose JPEG or RAW+JPEG for full-size previews.");
         }
         Files.write(destination.toPath(), jpeg);
+        int orientation;
+        try {
+            orientation = new ExifInterface(raw).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0);
+        } catch (IOException | RuntimeException unavailable) {
+            return; // Retain usable embedded JPEG metadata if the RAW orientation cannot be read.
+        }
+        JpegOrientation.apply(destination, orientation);
     }
 
     private static byte[] readPrimaryJpeg(File raw) throws IOException {

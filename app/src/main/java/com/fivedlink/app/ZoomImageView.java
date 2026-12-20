@@ -33,7 +33,7 @@ final class ZoomImageView extends ImageView {
         this.zoomChanged = zoomChanged;
         swipeThreshold = ViewConfiguration.get(context).getScaledTouchSlop() * 4f;
         setScaleType(ScaleType.MATRIX);
-        setContentDescription("Camera monitor. Tap for controls. Swipe through photos at Fit. Pinch or double-tap to zoom.");
+        setContentDescription("Camera monitor. Tap for controls. Swipe left for older photos, right for newer at Fit. Pinch or double-tap to zoom.");
         pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
@@ -158,7 +158,7 @@ final class ZoomImageView extends ImageView {
             float dx = event.getX() - startX;
             float dy = event.getY() - startY;
             if (Math.abs(dx) >= swipeThreshold && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                browse.accept(dx > 0 ? -1 : 1);
+                browse.accept(dx < 0 ? -1 : 1);
             }
             canSwipe = false;
         }

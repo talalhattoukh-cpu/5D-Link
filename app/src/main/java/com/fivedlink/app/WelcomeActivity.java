@@ -88,7 +88,7 @@ public final class WelcomeActivity extends Activity {
         descriptionLayout.topMargin = dp(12);
         details.addView(description, descriptionLayout);
 
-        Button enter = new Button(this);
+        Button enter = new CenteredButton(this);
         enter.setText("Open dashboard");
         UiStyle.button(enter, true);
         enter.setOnClickListener(view -> {

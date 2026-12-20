@@ -1,5 +1,7 @@
 # 5D Link
 
+**0.4.40** carries the CR2 orientation tag into the extracted JPEG preview, without recompressing pixels or modifying the original RAW. Android can then rotate the viewer, dashboard/gallery thumbnails, and exported preview JPEG consistently, independently of shooting mode. Rotation still requires valid camera orientation metadata. Toolbar icons and labels, including icon-only arrows, are centered as a group. Swipe left for older photos or right for newer photos while fitted to the screen; zoomed gestures pan. Delete stays visible but disabled for cached camera photos after disconnect, with a reconnect hint. It remains enabled for connected-session JPEG/CR2 photos regardless of shooting mode. Recent private-cache previews remain viewable after disconnect and are separate from phone-gallery saves.
+
 **0.4.39** removes phone shooting direction from Photography conditions, its settings explanation, and newly exported JPEG reports. The alignment note and phone orientation sensor tracking are removed. Sun elevation/direction, location, capture time, and weather remain available. Previously saved JPEGs retain their existing metadata.
 
 **0.4.38** shows file size in **Info** using decimal megabytes (1 MB = 1,000,000 bytes), to two decimal places. JPEG size, embedded JPEG preview size, and downloaded original RAW size have separate labels. It uses files already downloaded by the app and does not trigger another camera transfer. Sizes refer to the received files; exported JPEG metadata can change the size of the phone copy.
@@ -16,7 +18,7 @@
 
 **0.4.32** enables Delete for RAW (CR2) captures as well as JPEGs in all shooting modes. Confirmation names the exact file on the CF card. A RAW+JPEG pair is deleted one file at a time.
 
-[Download the 5D Link 0.4.39 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.39-debug.apk)
+[Download the 5D Link 0.4.40 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.40-debug.apk)
 
 **0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
 

@@ -2267,7 +2267,14 @@ public final class MainActivity extends Activity {
         updateSaveButton();
         historyControls.setVisibility(visible ? View.VISIBLE : View.GONE);
         monitorGalleryButton.setVisibility(displayedPhoto != null ? View.VISIBLE : View.GONE);
-        deleteButton.setVisibility(canDelete ? View.VISIBLE : View.GONE);
+        boolean cardPhoto = displayedPhoto != null && displayedPhoto.cameraPath != null
+                && ((displayedPhoto.cameraPath.toLowerCase(Locale.ROOT).endsWith(".jpg") || displayedPhoto.cameraPath.toLowerCase(Locale.ROOT).endsWith(".jpeg")) || CaptureRecovery.isRaw(displayedPhoto.cameraPath));
+        deleteButton.setVisibility(cardPhoto ? View.VISIBLE : View.GONE);
+        String deleteHint = canDelete ? "Delete this file from the camera card"
+                : selectedDevice == null ? "Reconnect the camera to delete this file"
+                : "Open this photo again from the camera gallery to delete it";
+        deleteButton.setContentDescription("Delete. " + deleteHint);
+        deleteButton.setTooltipText(deleteHint);
         deleteButton.setEnabled(canDelete && canBrowse && cameraGallery.canRequest());
         olderButton.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
         newerButton.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
@@ -2616,6 +2623,7 @@ public final class MainActivity extends Activity {
         refreshProgress.setVisibility(View.GONE);
         clearGallery();
         selectedDevice = null;
+        updateHistoryControls();
         clearPermissionRequest();
         setConnecting(false);
         showConnectionState("Camera disconnected");
@@ -3243,7 +3251,7 @@ public final class MainActivity extends Activity {
     }
 
     private Button button(String text, View.OnClickListener action) {
-        Button view = new Button(this);
+        Button view = new CenteredButton(this);
         view.setText(text);
         UiStyle.button(view, false);
         view.setOnClickListener(action);
@@ -3258,7 +3266,7 @@ public final class MainActivity extends Activity {
         action.setMinimumWidth(0);
         action.setMinWidth(0);
         action.setPadding(dp(SPACE_SMALL), dp(SPACE), dp(SPACE_SMALL), dp(SPACE));
-        action.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        action.setGravity(Gravity.CENTER);
         action.setMaxLines(2);
         action.setTextSize(SMALL_TEXT);
         params.setMarginStart(dp(REVIEW_GAP_DP) / 2);
