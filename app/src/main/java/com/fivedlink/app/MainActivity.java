@@ -200,9 +200,7 @@ public final class MainActivity extends Activity {
     private Button newerButton;
     private Button zoomButton;
     private Button saveButton;
-    private Button pairedJpegButton;
     private Button saveRawButton;
-    private LinearLayout rawSaveActions;
     private Button monitorButton;
     private Button reviewButton;
     private Button connectButton;
@@ -645,7 +643,16 @@ public final class MainActivity extends Activity {
         historyControls.addView(newerButton);
         footer.addView(historyControls, new LinearLayout.LayoutParams(-2, -2));
 
-        monitorControls = new LinearLayout(this);
+        monitorControls = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                if (View.MeasureSpec.getMode(widthSpec) != View.MeasureSpec.UNSPECIFIED) {
+                    widthSpec = View.MeasureSpec.makeMeasureSpec(
+                            Math.min(View.MeasureSpec.getSize(widthSpec), dp(480)), View.MeasureSpec.EXACTLY);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         monitorControls.setGravity(Gravity.CENTER);
         int dockPadding = dp(REVIEW_GAP_DP);
         monitorControls.setPadding(dockPadding, dockPadding, dockPadding, dockPadding);
@@ -657,29 +664,20 @@ public final class MainActivity extends Activity {
         saveButton = reviewAction("Save JPEG", R.drawable.ic_review_save, WHITE, v -> saveDisplayedPhoto(SaveFormat.JPEG));
         saveButton.setVisibility(View.GONE);
         addReviewAction(saveButton);
+        saveRawButton = reviewAction("Save RAW", R.drawable.ic_review_save, WHITE, v -> saveDisplayedPhoto(SaveFormat.RAW));
+        saveRawButton.setVisibility(View.GONE);
+        addReviewAction(saveRawButton);
         infoButton = reviewAction("Info", R.drawable.ic_review_info, WHITE, v -> showPhotoInfo());
         infoButton.setVisibility(View.GONE);
         addReviewAction(infoButton);
         deleteButton = reviewAction("Delete", R.drawable.ic_review_delete, RED, v -> confirmCardDelete());
         deleteButton.setVisibility(View.GONE);
         addReviewAction(deleteButton);
-        LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-2, -2);
+        LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(-1, -2);
         dock.topMargin = dp(REVIEW_GAP_DP);
         footer.addView(monitorControls, dock);
 
-        rawSaveActions = new LinearLayout(this);
-        rawSaveActions.setGravity(Gravity.CENTER);
-        pairedJpegButton = button("Save JPEG", v -> saveDisplayedPhoto(SaveFormat.JPEG));
-        saveRawButton = button("Save RAW", v -> saveDisplayedPhoto(SaveFormat.RAW));
-        LinearLayout.LayoutParams pairedJpegLayout = new LinearLayout.LayoutParams(-2, -2);
-        pairedJpegLayout.setMarginEnd(dp(REVIEW_GAP_DP));
-        rawSaveActions.addView(pairedJpegButton, pairedJpegLayout);
-        rawSaveActions.addView(saveRawButton, new LinearLayout.LayoutParams(-2, -2));
-        LinearLayout.LayoutParams rawSaveLayout = new LinearLayout.LayoutParams(-2, -2);
-        rawSaveLayout.topMargin = dp(REVIEW_GAP_DP);
-        footer.addView(rawSaveActions, rawSaveLayout);
-
-        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         fullscreen.addView(footer, bottom);
         top.setMargins(dp(12), dp(8), dp(12), 0);
         bottom.setMargins(dp(8), 0, dp(8), dp(8));
@@ -2221,7 +2219,7 @@ public final class MainActivity extends Activity {
     }
 
     private void displayPhoto(PreviewPhoto photo, DecodedPreview decoded) {
-        photo.actualPixelsAvailable = decoded.fullResolution && !photo.rawPreview;
+        photo.actualPixelsAvailable = decoded.fullResolution;
         setDisplayedPhoto(photo);
         List<String> exposure = photo.metadata.exposure;
         if (photo.rawPreview) {
@@ -2263,9 +2261,13 @@ public final class MainActivity extends Activity {
         String label = fit ? "100%" : "Fit";
         if (!label.contentEquals(zoomButton.getText())) {
             zoomButton.setText(label);
-            zoomButton.setContentDescription(fit ? "Zoom to actual pixels" : "Fit photo to screen");
+
             reviewIcon(zoomButton, fit ? R.drawable.ic_review_zoom : R.drawable.ic_review_fit, WHITE);
         }
+        zoomButton.setContentDescription(fit
+                ? displayedPhoto != null && displayedPhoto.rawPreview
+                    ? "Zoom embedded JPEG preview to actual pixels" : "Zoom to actual pixels"
+                : "Fit photo to screen");
         infoButton.setVisibility(displayedPhoto != null ? View.VISIBLE : View.GONE);
         if (displayedPhoto != null) {
             monitorExposure.setVisibility(preview.isFit() && monitorExposure.getChildCount() > 0
@@ -2383,22 +2385,19 @@ public final class MainActivity extends Activity {
     private void updateSaveButton() {
         PreviewPhoto photo = displayedPhoto;
         boolean hasRaw = photo != null && (photo.rawFile != null || rawCameraPath(photo) != null);
-        saveButton.setVisibility(photo != null && !hasRaw ? View.VISIBLE : View.GONE);
-        rawSaveActions.setVisibility(hasRaw && monitorControlsVisible ? View.VISIBLE : View.GONE);
+        saveButton.setVisibility(photo != null ? View.VISIBLE : View.GONE);
+        saveRawButton.setVisibility(hasRaw ? View.VISIBLE : View.GONE);
         if (photo == null) {
             return;
         }
         updateSaveAction(saveButton, SaveFormat.JPEG, jpegSavedWithCurrentAttribution(photo));
-        updateSaveAction(pairedJpegButton, SaveFormat.JPEG, jpegSavedWithCurrentAttribution(photo));
         updateSaveAction(saveRawButton, SaveFormat.RAW, photo.rawSaved);
     }
 
     private void updateSaveAction(Button button, SaveFormat format, boolean saved) {
         boolean saving = savingPhoto == displayedPhoto && savingFormat == format;
         button.setText(saved ? format + " saved" : saving ? "Saving…" : "Save " + format);
-        if (button == saveButton) {
-            reviewIcon(button, saved ? R.drawable.ic_review_saved : R.drawable.ic_review_save, WHITE);
-        }
+        reviewIcon(button, saved ? R.drawable.ic_review_saved : R.drawable.ic_review_save, WHITE);
         button.setEnabled(savingPhoto == null && !saved);
         button.setContentDescription(format == SaveFormat.JPEG && displayedPhoto.rawPreview && !saving && !saved
                 ? "Save embedded preview as JPEG" : button.getText());
@@ -3275,7 +3274,13 @@ public final class MainActivity extends Activity {
     }
 
     private void addReviewAction(Button action) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        // Equal-width actions remain inside one dock, including at 320 dp width.
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(64), 1);
+        action.setMinimumWidth(0);
+        action.setMinWidth(0);
+        action.setPadding(dp(4), dp(5), dp(4), dp(5));
+        action.setMaxLines(2);
+        action.setAutoSizeTextTypeUniformWithConfiguration(9, SMALL_TEXT, 1, TypedValue.COMPLEX_UNIT_SP);
         params.setMarginStart(dp(REVIEW_GAP_DP) / 2);
         params.setMarginEnd(dp(REVIEW_GAP_DP) / 2);
         monitorControls.addView(action, params);
