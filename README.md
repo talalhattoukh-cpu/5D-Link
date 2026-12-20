@@ -1,5 +1,7 @@
 # 5D Link
 
+**0.4.38** shows file size in **Info** using decimal megabytes (1 MB = 1,000,000 bytes), to two decimal places. JPEG size, embedded JPEG preview size, and downloaded original RAW size have separate labels. It uses files already downloaded by the app and does not trigger another camera transfer. Sizes refer to the received files; exported JPEG metadata can change the size of the phone copy.
+
 **0.4.37** applies a shared visual system to the dashboard, welcome screen, gallery, photo viewer, settings, and Info dialogs. Body/button text is 14 sp, captions 12 sp, section headings 20 sp, and hero headings 28 sp. Controls share 12 dp corners, cards 16 dp corners, and rows use an 8 dp gap with 16 dp section spacing. Buttons and toolbar icons are centered consistently; metadata stays aligned for reading. Search and photographer fields share the same focus treatment. Gallery thumbnails are rounded and clipped. Exposure chips use the same caption size and centered layout on the dashboard and viewer, scrolling horizontally when needed. Photo toolbar text uses a consistent caption size, with extra height and centered wrapping rows at larger font scales. JPEG/RAW saves, USB communication, camera originals, and metadata writing keep their existing behavior.
 
 **0.4.36** unifies JPEG and RAW preview controls in one dock with equal-size buttons and consistent gaps. Order is Zoom, Save JPEG, Save RAW (when available), Info, Delete (when available). The separate RAW save row is removed. Fully decoded embedded RAW previews now support the 100%/Fit control, referring to embedded JPEG pixels rather than full RAW sensor data. The dock fits narrow portrait and landscape screens.
@@ -12,7 +14,7 @@
 
 **0.4.32** enables Delete for RAW (CR2) captures as well as JPEGs in all shooting modes. Confirmation names the exact file on the CF card. A RAW+JPEG pair is deleted one file at a time.
 
-[Download the 5D Link 0.4.37 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.37-debug.apk)
+[Download the 5D Link 0.4.38 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.38-debug.apk)
 
 **0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
 

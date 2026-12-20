@@ -2838,6 +2838,7 @@ public final class MainActivity extends Activity {
             addSection(body, label(photo.width + " × " + photo.height
                     + (photo.rawPreview ? " · Embedded JPEG preview from CR2" : " · JPEG"), 13, MUTED));
         }
+        addPhotoFileSizes(body, photo);
         addPhotographerInfo(body, photo);
         LinearLayout conditionsBody = null;
         if (photo.conditions != null) {
@@ -2957,6 +2958,20 @@ public final class MainActivity extends Activity {
                 }
             }));
         }
+    }
+
+    private void addPhotoFileSizes(LinearLayout parent, PreviewPhoto photo) {
+        if (photo.file.isFile()) {
+            addMetadataRow(parent, photo.rawPreview ? "Embedded JPEG size" : "JPEG file size",
+                    megabytes(photo.file.length()));
+        }
+        if (photo.rawFile != null && photo.rawFile.isFile()) {
+            addMetadataRow(parent, "RAW file size", megabytes(photo.rawFile.length()));
+        }
+    }
+
+    private static String megabytes(long bytes) {
+        return String.format(Locale.getDefault(), "%.2f MB", bytes / 1_000_000.0);
     }
 
     private void addPhotographerInfo(LinearLayout parent, PreviewPhoto photo) {
