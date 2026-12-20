@@ -6,7 +6,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.Instant;
-import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -15,15 +14,13 @@ import java.util.concurrent.TimeoutException;
 final class PhotoConditions {
     final long captureTime;
     final Location location;
-    final double direction;
     final SunPosition sun;
     volatile CompletableFuture<CaptureWeather.Reading> weather;
 
-    PhotoConditions(long captureTime, Location location, double direction,
+    PhotoConditions(long captureTime, Location location,
                     CompletableFuture<CaptureWeather.Reading> weather) {
         this.captureTime = captureTime;
         this.location = location == null ? null : new Location(location);
-        this.direction = direction;
         this.weather = weather;
         sun = location == null ? null : SunPosition.at(captureTime, location.getLatitude(), location.getLongitude());
     }
@@ -56,11 +53,6 @@ final class PhotoConditions {
             data.put("sun_azimuth_true_deg", sun.azimuth);
             data.put("sun_method", "NOAA solar equations, geometric elevation");
         }
-        if (Double.isFinite(direction)) {
-            data.put("phone_direction_deg", direction);
-            data.put("direction_reference", location == null ? "Magnetic north" : "True north");
-            data.put("direction_source", "Phone rear-camera axis; align phone with EOS lens");
-        }
         if (reading == null) {
             data.put("weather_status", "Unavailable when saved");
         } else {
@@ -75,10 +67,4 @@ final class PhotoConditions {
         return data.toString();
     }
 
-    String directionText() {
-        String[] points = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-        int point = (int)Math.round(direction / 45) % points.length;
-        return String.format(Locale.getDefault(), "%.0f° %s · %s north", direction, points[point],
-                location == null ? "magnetic" : "true");
-    }
 }

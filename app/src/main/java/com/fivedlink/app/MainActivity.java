@@ -151,7 +151,6 @@ public final class MainActivity extends Activity {
     private boolean geotaggingEnabled;
     private volatile boolean conditionsEnabled;
     private CaptureWeather captureWeather;
-    private CaptureDirection captureDirection;
     private Button conditionsButton;
     private Button photographerButton;
     private volatile PhotographerProfile photographerProfile;
@@ -358,7 +357,6 @@ public final class MainActivity extends Activity {
         usb = getSystemService(UsbManager.class);
         captureLocation = new CaptureLocation(this);
         captureWeather = new CaptureWeather();
-        captureDirection = new CaptureDirection(this);
         conditionsEnabled = getPreferences(MODE_PRIVATE).getBoolean(CONDITIONS_REPORT, false);
         photographerProfile = getPreferences(MODE_PRIVATE).getBoolean("photographer_enabled", false) ? readPhotographerProfile() : null;
         geotaggingEnabled = getPreferences(MODE_PRIVATE).getBoolean(GPS_GEOTAGGING, false);
@@ -746,18 +744,12 @@ public final class MainActivity extends Activity {
         } else {
             captureLocation.stop();
         }
-        if (conditionsEnabled && foreground && captureSession) {
-            captureDirection.start();
-        } else {
-            captureDirection.stop();
-        }
     }
 
     private void showConditionsSettings() {
         AlertDialog.Builder settings = new AlertDialog.Builder(this)
                 .setTitle("Photography conditions")
-                .setMessage("Record location, sun position and the phone’s shooting direction for new captures. "
-                        + "Align the phone’s rear camera with the EOS lens for direction. "
+                .setMessage("Record location, sun position and weather for new captures. "
                         + "Weather lookup sends rounded coordinates and the capture date to Open-Meteo over the internet. "
                         + "Weather is an hourly model estimate. Capture time comes from your phone. "
                         + "Save JPEG embeds the report in XMP metadata, including location. "
@@ -871,7 +863,7 @@ public final class MainActivity extends Activity {
         Location fix = captureLocation.snapshot();
         long time = System.currentTimeMillis();
         PhotoConditions report = conditionsEnabled ? new PhotoConditions(time, fix,
-                captureDirection.snapshot(fix, time), captureWeather.request(fix, time, false)) : null;
+                captureWeather.request(fix, time, false)) : null;
         return new CaptureInfo(fix, report);
     }
 
@@ -907,7 +899,6 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         foreground = false;
         captureLocation.stop();
-        captureDirection.stop();
         super.onPause();
     }
 
@@ -2885,11 +2876,6 @@ public final class MainActivity extends Activity {
             addMetadataRow(body, "Sun direction", String.format(Locale.getDefault(), "%.1f° · true north",
                     report.sun.azimuth));
         }
-        addMetadataRow(body, "Phone direction", Double.isFinite(report.direction)
-                ? report.directionText() : "Unavailable");
-        TextView directionNote = label("Direction follows the phone’s rear camera. Align it with the EOS lens.", SMALL_TEXT, MUTED);
-        directionNote.setPadding(0, dp(6), 0, dp(6));
-        body.addView(directionNote);
         CompletableFuture<CaptureWeather.Reading> lookup = report.weather;
         if (!lookup.isDone()) {
             addMetadataRow(body, "Weather", "Looking up capture conditions…");
@@ -3172,7 +3158,6 @@ public final class MainActivity extends Activity {
         destroyed = true;
         dashboardBackdropShade.animate().cancel();
         captureLocation.close();
-        captureDirection.stop();
         captureWeather.close();
         ++generation;
         clearGallery();
