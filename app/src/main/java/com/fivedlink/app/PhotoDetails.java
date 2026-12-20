@@ -39,6 +39,11 @@ final class PhotoDetails {
     }
 
     private void buildSections() {
+        List<String> attribution = new ArrayList<>();
+        for (String field : new String[]{"Photographer", "Copyright", "Contact email", "Contact phone", "Contact website"}) {
+            add(attribution, field, summary.get(field));
+        }
+        addSection("Embedded photographer information", attribution);
         List<String> exposure = new ArrayList<>();
         add(exposure, "Shooting mode", summary.get("Shooting mode"));
         add(exposure, "Shutter speed", summary.get("Shutter speed"));

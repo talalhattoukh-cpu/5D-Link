@@ -9,6 +9,13 @@ import com.drew.imaging.tiff.TiffProcessingException;
 import com.drew.metadata.Directory;
 import com.drew.metadata.Metadata;
 import com.drew.metadata.Tag;
+import com.drew.metadata.xmp.XmpDirectory;
+import com.drew.imaging.jpeg.JpegSegmentMetadataReader;
+import com.drew.metadata.xmp.XmpReader;
+import com.adobe.internal.xmp.XMPException;
+import com.adobe.internal.xmp.XMPMeta;
+import com.adobe.internal.xmp.properties.XMPProperty;
+import java.util.Arrays;
 import com.drew.metadata.exif.ExifDirectoryBase;
 import com.drew.metadata.exif.ExifReader;
 import com.drew.metadata.exif.GpsDirectory;
@@ -110,6 +117,7 @@ final class PhotoMetadata {
         if (Double.isFinite(bias)) {
             details.add("Exposure compensation   " + number(bias, "+0.##;-0.##") + " EV");
         }
+        readAttribution(details, exif, metadata);
         return new PhotoMetadata(exposure, details, readSections(metadata), mode,
                 exif.getRotationDegrees(), exif.isFlipped());
     }
@@ -120,10 +128,36 @@ final class PhotoMetadata {
             if (original.getName().toLowerCase(Locale.ROOT).endsWith(".cr2")) {
                 return TiffMetadataReader.readMetadata(original);
             }
-            return JpegMetadataReader.readMetadata(original, Collections.singletonList(new ExifReader()));
+            return JpegMetadataReader.readMetadata(original, Arrays.<JpegSegmentMetadataReader>asList(new ExifReader(), new XmpReader()));
         } catch (IOException | JpegProcessingException | TiffProcessingException | RuntimeException ignored) {
             return new Metadata();
         }
+    }
+
+    private static void readAttribution(List<String> details, ExifInterface exif, Metadata metadata) {
+        String[] values = {exif.getAttribute(ExifInterface.TAG_ARTIST),
+                exif.getAttribute(ExifInterface.TAG_COPYRIGHT), null, null, null};
+        XmpDirectory directory = metadata.getFirstDirectoryOfType(XmpDirectory.class);
+        if (directory != null && directory.getXMPMeta() != null) {
+            XMPMeta xmp = directory.getXMPMeta();
+            String dc = "http://purl.org/dc/elements/1.1/";
+            String iptc = PhotographerProfile.IPTC;
+            for (int i = 0; i < values.length; i++) {
+                try {
+                    XMPProperty property = i == 0 ? xmp.getArrayItem(dc, "creator", 1)
+                            : i == 1 ? xmp.getLocalizedText(dc, "rights", null, "x-default")
+                            : xmp.getStructField(iptc, "CreatorContactInfo", iptc,
+                                    new String[]{"CiEmailWork", "CiTelWork", "CiUrlWork"}[i - 2]);
+                    if (property != null && property.getValue() != null && !property.getValue().trim().isEmpty()) {
+                        values[i] = property.getValue();
+                    }
+                } catch (XMPException | RuntimeException ignored) {
+                    // A malformed optional property must not hide EXIF or other readable fields.
+                }
+            }
+        }
+        String[] labels = {"Photographer", "Copyright", "Contact email", "Contact phone", "Contact website"};
+        for (int i = 0; i < values.length; i++) addText(details, labels[i], values[i]);
     }
 
     private static int tag(Directory directory, int tag) {

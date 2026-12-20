@@ -295,6 +295,8 @@ public final class MainActivity extends Activity {
         int cameraSession;
         Location location;
         PhotoConditions conditions;
+        boolean jpegExported;
+        PhotographerProfile savedPhotographer;
         CompletableFuture<String> address = CompletableFuture.completedFuture(null);
 
         PreviewPhoto(File file, String name) {
@@ -871,6 +873,7 @@ public final class MainActivity extends Activity {
             prefs.putBoolean("photographer_enabled", enabled.isChecked()).apply();
             photographerProfile = enabled.isChecked() ? profile : null;
             updatePhotographerButton();
+            updateSaveButton();
             dialog.dismiss();
         }));
         dialog.show();
@@ -2366,6 +2369,17 @@ public final class MainActivity extends Activity {
         return rawPathsByStem.get(CaptureRecovery.stem(photo.cameraPath));
     }
 
+    private static boolean samePhotographer(PhotographerProfile first, PhotographerProfile second) {
+        if (first == second) return true;
+        return first != null && second != null && first.name.equals(second.name)
+                && first.copyright.equals(second.copyright) && first.email.equals(second.email)
+                && first.phone.equals(second.phone) && first.website.equals(second.website);
+    }
+
+    private boolean jpegSavedWithCurrentAttribution(PreviewPhoto photo) {
+        return photo.saved && (!photo.jpegExported || samePhotographer(photo.savedPhotographer, photographerProfile));
+    }
+
     private void updateSaveButton() {
         PreviewPhoto photo = displayedPhoto;
         boolean hasRaw = photo != null && (photo.rawFile != null || rawCameraPath(photo) != null);
@@ -2374,8 +2388,8 @@ public final class MainActivity extends Activity {
         if (photo == null) {
             return;
         }
-        updateSaveAction(saveButton, SaveFormat.JPEG, photo.saved);
-        updateSaveAction(pairedJpegButton, SaveFormat.JPEG, photo.saved);
+        updateSaveAction(saveButton, SaveFormat.JPEG, jpegSavedWithCurrentAttribution(photo));
+        updateSaveAction(pairedJpegButton, SaveFormat.JPEG, jpegSavedWithCurrentAttribution(photo));
         updateSaveAction(saveRawButton, SaveFormat.RAW, photo.rawSaved);
     }
 
@@ -2392,7 +2406,7 @@ public final class MainActivity extends Activity {
 
     private void saveDisplayedPhoto(SaveFormat format) {
         PreviewPhoto photo = displayedPhoto;
-        if (photo == null || savingPhoto != null || (format == SaveFormat.RAW ? photo.rawSaved : photo.saved)) {
+        if (photo == null || savingPhoto != null || (format == SaveFormat.RAW ? photo.rawSaved : jpegSavedWithCurrentAttribution(photo))) {
             return;
         }
         String path = rawCameraPath(photo);
@@ -2513,7 +2527,13 @@ public final class MainActivity extends Activity {
                         : taggedCopy != null ? "Photo saved with location"
                         : photo.rawPreview ? "RAW preview saved as JPEG"
                         : destination == null ? "Saved to Pictures/5D Link" : "Photo saved";
-                main.post(() -> finishPhotoSave(photo, true, message));
+                main.post(() -> {
+                    if (!raw) {
+                        photo.jpegExported = true;
+                        photo.savedPhotographer = photographer;
+                    }
+                    finishPhotoSave(photo, true, message);
+                });
             } catch (IOException | RuntimeException e) {
                 main.post(() -> {
                     if (!destroyed) {
@@ -2833,6 +2853,7 @@ public final class MainActivity extends Activity {
             addSection(body, label(photo.width + " × " + photo.height
                     + (photo.rawPreview ? " · Embedded JPEG preview from CR2" : " · JPEG"), 13, MUTED));
         }
+        addPhotographerInfo(body, photo);
         LinearLayout conditionsBody = null;
         if (photo.conditions != null) {
             conditionsBody = column();
@@ -2953,11 +2974,37 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void addPhotographerInfo(LinearLayout parent, PreviewPhoto photo) {
+        LinearLayout group = card();
+        group.addView(heading("Photographer & copyright", 16));
+        if (photo.jpegExported) {
+            addMetadataRow(group, "Last saved JPEG", photo.savedPhotographer == null
+                    ? "No photographer information added" : "Photographer information embedded");
+            if (photo.savedPhotographer != null) addPhotographerFields(group, photo.savedPhotographer);
+        }
+        PhotographerProfile next = photographerProfile;
+        if (!photo.jpegExported || !samePhotographer(next, photo.savedPhotographer)) {
+            addMetadataRow(group, "Next JPEG save", next == null ? "Photographer information is off" : "Will embed these details");
+            if (next != null) addPhotographerFields(group, next);
+        }
+        addSection(group, label("These details apply to JPEG copies saved to your phone. The original camera file keeps its metadata.", SMALL_TEXT, MUTED));
+        addSection(parent, group);
+    }
+
+    private void addPhotographerFields(LinearLayout parent, PhotographerProfile profile) {
+        if (!profile.name.isEmpty()) addMetadataRow(parent, "Photographer", profile.name);
+        if (!profile.copyright.isEmpty()) addMetadataRow(parent, "Copyright", profile.copyright);
+        if (!profile.email.isEmpty()) addMetadataRow(parent, "Contact email", profile.email);
+        if (!profile.phone.isEmpty()) addMetadataRow(parent, "Contact phone", profile.phone);
+        if (!profile.website.isEmpty()) addMetadataRow(parent, "Contact website", profile.website);
+    }
+
     private void showDetailedMetadata(PreviewPhoto photo) {
         ScrollView scroll = new ScrollView(this);
         LinearLayout details = column();
         details.setPadding(dp(20), dp(4), dp(20), dp(16));
         scroll.addView(details);
+        addPhotographerInfo(details, photo);
         List<PhotoMetadata.Section> organized = PhotoDetails.organize(photo.metadata);
         for (PhotoMetadata.Section section : organized) {
             LinearLayout group = card();
@@ -2983,6 +3030,7 @@ public final class MainActivity extends Activity {
         LinearLayout details = column();
         details.setPadding(dp(20), dp(4), dp(20), dp(16));
         scroll.addView(details);
+        addPhotographerInfo(details, photo);
         for (PhotoMetadata.Section section : photo.metadata.sections) {
             addSection(details, heading(section.title, 16));
             TextView entries = label(String.join("\n", section.entries), 13, WHITE);
