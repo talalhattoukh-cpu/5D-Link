@@ -1,5 +1,7 @@
 # 5D Link
 
+[Download the 5D Link 0.4.31 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.31-debug.apk)
+
 **0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
 
 **0.4.30** adds the silver-and-red 5D Link artwork as the Android app icon and a portrait/landscape welcome screen. Tap **Open dashboard** to continue. Connecting the EOS 5D by USB opens the camera dashboard directly.
@@ -105,6 +107,8 @@ CF-card and USB speed determine how long scans and transfers take. The red acces
 The shooting-mode badge prefers Canon's recorded exposure mode and easy mode, then falls back to EXIF Exposure Program for P, Tv, Av, or M. A Canon Bulb code or recorded Bulb duration distinguishes B from M. The original 5D's C position can recall settings from another shooting mode. The app shows a recorded exposure mode and leaves C unlabeled when the file cannot identify the dial position. [Canon MakerNote field reference](https://exiftool.org/TagNames/Canon.html#CameraSettings)
 
 ## Build
+
+Publish each completed version to GitHub with its source and matching signed APK in `apk/`. Keep the download link above pointed to the current version.
 
 - Open this directory in Android Studio with SDK 34, JDK 17 and Gradle 8.9. Sync the Gradle project and run `assembleDebug`. The project includes the built ARM64 libraries.
 - To rebuild those libraries from the pinned source archives, run `ANDROID_NDK_HOME=/path/to/android-ndk-r27c ./native/build-arm64.sh` on Linux x86-64 with the standard build tools, GNU M4, Make, patch, tar and pkg-config available. Remove only the generated `native/build-arm64` directory first if you need a fresh native build after editing the patch. Then run `assembleDebug` again.
