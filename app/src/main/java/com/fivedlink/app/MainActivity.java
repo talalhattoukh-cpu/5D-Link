@@ -96,6 +96,8 @@ public final class MainActivity extends Activity {
     private static final int CREATE_PHOTO_DOCUMENT = 1;
     private static final int LOCATION_PERMISSION = 2;
     private static final int COPY_PHOTO_FOLDER = 3;
+    private static final int CONDITIONS_LOCATION_PERMISSION = 4;
+    private static final String CONDITIONS_REPORT = "conditions_report";
     private static final String GPS_GEOTAGGING = "gps_geotagging";
     private static final int REVIEW_GAP_DP = 8;
     private static final float DISCONNECTED_BACKDROP_SHADE = 0.44f;
@@ -146,6 +148,10 @@ public final class MainActivity extends Activity {
     private int orientationChoice;
     private CaptureLocation captureLocation;
     private boolean geotaggingEnabled;
+    private volatile boolean conditionsEnabled;
+    private CaptureWeather captureWeather;
+    private CaptureDirection captureDirection;
+    private Button conditionsButton;
     private boolean foreground;
     private boolean captureSession;
     private boolean remoteShutterInProgress;
@@ -207,11 +213,21 @@ public final class MainActivity extends Activity {
     private enum GalleryAction { LIST, OPEN, DELETE }
     private enum SaveFormat { JPEG, RAW }
 
+    private static final class CaptureInfo {
+        final Location location;
+        final PhotoConditions conditions;
+
+        CaptureInfo(Location location, PhotoConditions conditions) {
+            this.location = location;
+            this.conditions = conditions;
+        }
+    }
+
     private static final class RemoteReconnect extends IOException {
         final Set<String> previousFiles;
-        final Location captureLocation;
+        final CaptureInfo captureLocation;
 
-        RemoteReconnect(IOException cause, Set<String> previousFiles, Location captureLocation) {
+        RemoteReconnect(IOException cause, Set<String> previousFiles, CaptureInfo captureLocation) {
             super(cause);
             this.previousFiles = new HashSet<>(previousFiles);
             this.captureLocation = captureLocation;
@@ -273,6 +289,7 @@ public final class MainActivity extends Activity {
         String cameraPath;
         int cameraSession;
         Location location;
+        PhotoConditions conditions;
         CompletableFuture<String> address = CompletableFuture.completedFuture(null);
 
         PreviewPhoto(File file, String name) {
@@ -335,6 +352,9 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         usb = getSystemService(UsbManager.class);
         captureLocation = new CaptureLocation(this);
+        captureWeather = new CaptureWeather();
+        captureDirection = new CaptureDirection(this);
+        conditionsEnabled = getPreferences(MODE_PRIVATE).getBoolean(CONDITIONS_REPORT, false);
         geotaggingEnabled = getPreferences(MODE_PRIVATE).getBoolean(GPS_GEOTAGGING, false);
         buildDashboard();
         updateGeotaggingButton();
@@ -460,6 +480,9 @@ public final class MainActivity extends Activity {
         addSection(connectionColumn, remoteShutterButton);
         geotaggingButton = button("", v -> showGeotaggingSettings());
         addSection(connectionColumn, geotaggingButton);
+        conditionsButton = button("", v -> showConditionsSettings());
+        addSection(connectionColumn, conditionsButton);
+        updateConditionsButton();
 
         diagnosticsCard = card();
         diagnosticsButton = button("Connection diagnostics  ⌄", v -> toggleDiagnostics());
@@ -695,6 +718,13 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
+        if (request == CONDITIONS_LOCATION_PERMISSION) {
+            if (captureLocation.hasPermission()) {
+                setConditionsEnabled(true);
+            } else {
+                Toast.makeText(this, "Location permission was not granted", Toast.LENGTH_SHORT).show();
+            }
+        }
         if (request == LOCATION_PERMISSION) {
             if (captureLocation.hasPermission()) {
                 setGeotaggingEnabled(true);
@@ -712,11 +742,60 @@ public final class MainActivity extends Activity {
     }
 
     private void updateLocationTracking() {
-        if (geotaggingEnabled && foreground && captureSession) {
+        if ((geotaggingEnabled || conditionsEnabled) && foreground && captureSession) {
             captureLocation.start();
         } else {
             captureLocation.stop();
         }
+        if (conditionsEnabled && foreground && captureSession) {
+            captureDirection.start();
+        } else {
+            captureDirection.stop();
+        }
+    }
+
+    private void showConditionsSettings() {
+        AlertDialog.Builder settings = new AlertDialog.Builder(this)
+                .setTitle("Photography conditions")
+                .setMessage("Record location, sun position and the phone’s shooting direction for new captures. "
+                        + "Align the phone’s rear camera with the EOS lens for direction. "
+                        + "Weather lookup sends rounded coordinates and the capture date to Open-Meteo over the internet. "
+                        + "Weather is an hourly model estimate. Capture time comes from your phone. "
+                        + "Save JPEG embeds the report in XMP metadata, including location. "
+                        + "Compatible metadata tools can read it. Turn this off before saving to omit the report.")
+                .setNegativeButton("Cancel", null);
+        if (conditionsEnabled) {
+            settings.setPositiveButton("Turn off", (dialog, which) -> setConditionsEnabled(false));
+        } else {
+            settings.setPositiveButton("Turn on", (dialog, which) -> {
+                if (captureLocation.hasPermission()) {
+                    setConditionsEnabled(true);
+                } else {
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION}, CONDITIONS_LOCATION_PERMISSION);
+                }
+            });
+        }
+        settings.show();
+    }
+
+    private void setConditionsEnabled(boolean enabled) {
+        conditionsEnabled = enabled;
+        getPreferences(MODE_PRIVATE).edit().putBoolean(CONDITIONS_REPORT, enabled).apply();
+        updateLocationTracking();
+        updateConditionsButton();
+    }
+
+    private void updateConditionsButton() {
+        conditionsButton.setText(conditionsEnabled ? "Conditions report  ·  On" : "Conditions report  ·  Off");
+    }
+
+    private CaptureInfo captureInfo() {
+        Location fix = captureLocation.snapshot();
+        long time = System.currentTimeMillis();
+        PhotoConditions report = conditionsEnabled ? new PhotoConditions(time, fix,
+                captureDirection.snapshot(fix, time), captureWeather.request(fix, time, false)) : null;
+        return new CaptureInfo(fix, report);
     }
 
     private void updateGeotaggingButton() {
@@ -728,6 +807,9 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if (conditionsEnabled && !captureLocation.hasPermission()) {
+            setConditionsEnabled(false);
+        }
         if (geotaggingEnabled && !captureLocation.hasPermission()) {
             setGeotaggingEnabled(false);
         } else {
@@ -748,6 +830,7 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         foreground = false;
         captureLocation.stop();
+        captureDirection.stop();
         super.onPause();
     }
 
@@ -1143,7 +1226,7 @@ public final class MainActivity extends Activity {
         });
 
         CaptureRecovery recovery = new CaptureRecovery();
-        Location recoveryLocation = null;
+        CaptureInfo recoveryLocation = null;
         int eventErrors = 0;
         boolean waitForEvents = true;
         boolean hasPreviewed = recoveredPhoto;
@@ -1153,7 +1236,7 @@ public final class MainActivity extends Activity {
                     String path = camera.waitForPhotoEvent(recovery.eventWait(SystemClock.elapsedRealtime(), EVENT_WAIT_MS));
                     eventErrors = 0;
                     if (path != null && isCurrent(ticket)) {
-                        Location fix = captureLocation.snapshot();
+                        CaptureInfo fix = captureInfo();
                         if (path.isEmpty()) {
                             if (!recovery.isPending()) {
                                 recoveryLocation = fix;
@@ -1218,7 +1301,7 @@ public final class MainActivity extends Activity {
                 continue;
             }
             boolean remote = action == ReviewAction.REMOTE_SHUTTER;
-            Location remoteLocation = remote ? captureLocation.snapshot() : null;
+            CaptureInfo remoteLocation = remote ? captureInfo() : null;
             String capturedPath = null;
             boolean shutterFailed = false;
             if (remote) {
@@ -1260,8 +1343,13 @@ public final class MainActivity extends Activity {
                     if (!isCurrent(ticket)) {
                         return;
                     }
-                    if (tryPreview(ticket, camera, path, reportedFailures, destination,
-                            remote ? remoteLocation : manual ? null : recoveryLocation)) {
+                    CaptureInfo capture = remote ? remoteLocation : manual ? null : recoveryLocation;
+                    boolean identifiedCapture = candidates.size() == 1
+                            || (capturedPath != null && CaptureRecovery.stem(path).equals(CaptureRecovery.stem(capturedPath)));
+                    if (capture != null && !identifiedCapture) {
+                        capture = new CaptureInfo(capture.location, null);
+                    }
+                    if (tryPreview(ticket, camera, path, reportedFailures, destination, capture)) {
                         seen.add(path);
                         if (!CaptureRecovery.isRaw(path)) {
                             recovery.receivedJpeg(path);
@@ -1328,7 +1416,7 @@ public final class MainActivity extends Activity {
             if (!isCurrent(ticket)) {
                 return recovered;
             }
-            Location fix = candidates.size() == 1 ? reconnect.captureLocation : null;
+            CaptureInfo fix = candidates.size() == 1 ? reconnect.captureLocation : null;
             if (tryPreview(ticket, camera, path, failures, PreviewDestination.VIEWER, fix)) {
                 recovered = true;
             } else {
@@ -1838,7 +1926,7 @@ public final class MainActivity extends Activity {
     }
 
     private boolean tryPreview(int ticket, CameraSession camera, String path, Set<String> failures,
-                               PreviewDestination destination, Location fix) {
+                               PreviewDestination destination, CaptureInfo fix) {
         try {
             showPhoto(ticket, camera, path, destination, fix);
             failures.remove(path);
@@ -1852,7 +1940,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPhoto(int ticket, CameraSession camera, String path, PreviewDestination destination,
-                           Location fix) throws IOException {
+                           CaptureInfo fix) throws IOException {
         long started = SystemClock.elapsedRealtime();
         File temporary = File.createTempFile("photo-", ".jpg", getCacheDir());
         long bytes;
@@ -1890,9 +1978,13 @@ public final class MainActivity extends Activity {
                     discardPhoto(photo);
                     return;
                 }
-                if (fix != null && geotaggingEnabled && captureLocation.hasPermission()) {
-                    photo.location = fix;
-                    photo.address = captureLocation.lookUpAddress(fix);
+                if (fix != null) {
+                    photo.conditions = fix.conditions;
+                    if (fix.location != null && (geotaggingEnabled || conditionsEnabled)
+                            && captureLocation.hasPermission()) {
+                        photo.location = fix.location;
+                        photo.address = captureLocation.lookUpAddress(fix.location);
+                    }
                 }
                 addRecentPhoto(photo, decoded, destination);
                 String result = photo.rawPreview ? "RAW embedded preview"
@@ -2268,8 +2360,13 @@ public final class MainActivity extends Activity {
         boolean raw = savingFormat == SaveFormat.RAW;
         Location fix = !raw && geotaggingEnabled && captureLocation.hasPermission() ? photo.location : null;
         CompletableFuture<String> address = photo.address;
+        PhotoConditions conditions = !raw && conditionsEnabled && captureLocation.hasPermission()
+                ? photo.conditions : null;
         photoStorage.execute(() -> {
             File taggedCopy = null;
+            File conditionsCopy = null;
+            CaptureWeather.Reading weather = null;
+            boolean conditionsError = false;
             try {
                 if (fix != null) {
                     try {
@@ -2283,6 +2380,23 @@ public final class MainActivity extends Activity {
                     }
                 }
                 File source = raw ? photo.rawFile : taggedCopy == null ? photo.file : taggedCopy;
+                if (conditions != null) {
+                    weather = conditions.weatherForSave();
+                    try {
+                        conditionsCopy = File.createTempFile("conditions-", ".jpg", getCacheDir());
+                        org.json.JSONObject report = new org.json.JSONObject(conditions.toJson(weather));
+                        String savedAddress = address.getNow(null);
+                        if (savedAddress != null) {
+                            report.put("address", savedAddress);
+                        }
+                        JpegConditions.writeCopy(source, conditionsCopy, report.toString());
+                        source = conditionsCopy;
+                    } catch (IOException | RuntimeException | org.json.JSONException failure) {
+                        deletePreviewFile(conditionsCopy);
+                        conditionsCopy = null;
+                        conditionsError = true;
+                    }
+                }
                 if (destination == null && raw) {
                     PhotoStorage.saveRawToDownloads(getContentResolver(), source, photo.rawName);
                 } else if (destination == null) {
@@ -2291,6 +2405,9 @@ public final class MainActivity extends Activity {
                     PhotoStorage.saveToDocument(getContentResolver(), source, destination);
                 }
                 String message = raw ? destination == null ? "RAW saved to Download/5D Link" : "RAW saved"
+                        : conditionsError ? "Photo saved without conditions · metadata could not be written"
+                        : conditionsCopy != null ? weather == null ? "Photo saved with conditions · weather unavailable"
+                                : "Photo saved with conditions"
                         : fix != null && taggedCopy == null ? "Photo saved without location"
                         : taggedCopy != null ? "Photo saved with location"
                         : photo.rawPreview ? "RAW preview saved as JPEG"
@@ -2304,6 +2421,7 @@ public final class MainActivity extends Activity {
                     finishPhotoSave(photo, false, "Could not save photo");
                 });
             } finally {
+                deletePreviewFile(conditionsCopy);
                 if (taggedCopy != null) {
                     taggedCopy.delete();
                 }
@@ -2613,6 +2731,11 @@ public final class MainActivity extends Activity {
             addSection(body, label(photo.width + " × " + photo.height
                     + (photo.rawPreview ? " · Embedded JPEG preview from CR2" : " · JPEG"), 13, MUTED));
         }
+        LinearLayout conditionsBody = null;
+        if (photo.conditions != null) {
+            conditionsBody = column();
+            addSection(body, conditionsBody);
+        }
         if (photo.histogram != null) {
             addHistogramControls(body, photo);
         }
@@ -2627,12 +2750,87 @@ public final class MainActivity extends Activity {
         if (addressValue != null) {
             showAddress(photo, dialog, addressValue, retryAddress);
         }
+        if (conditionsBody != null) {
+            showConditions(photo, dialog, conditionsBody);
+        }
+    }
+
+    private void showConditions(PreviewPhoto photo, AlertDialog dialog, LinearLayout body) {
+        PhotoConditions report = photo.conditions;
+        body.removeAllViews();
+        body.addView(heading("Photography conditions", TITLE_TEXT));
+        String recorded = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.MEDIUM, java.text.DateFormat.MEDIUM).format(new java.util.Date(report.captureTime));
+        addMetadataRow(body, "Phone capture time", recorded);
+        if (report.location != null && photo.location == null) {
+            addMetadataRow(body, "Capture location", String.format(Locale.US, "%.5f°, %.5f°",
+                    report.location.getLatitude(), report.location.getLongitude()));
+        }
+        if (report.location != null && report.location.hasAccuracy()) {
+            addMetadataRow(body, "Location accuracy", String.format(Locale.getDefault(), "±%.0f m",
+                    report.location.getAccuracy()));
+        }
+        if (report.sun != null) {
+            addMetadataRow(body, "Sun elevation", String.format(Locale.getDefault(), "%.1f°%s",
+                    report.sun.elevation, report.sun.elevation < 0 ? " · below horizon" : ""));
+            addMetadataRow(body, "Sun direction", String.format(Locale.getDefault(), "%.1f° · true north",
+                    report.sun.azimuth));
+        }
+        addMetadataRow(body, "Phone direction", Double.isFinite(report.direction)
+                ? report.directionText() : "Unavailable");
+        TextView directionNote = label("Direction follows the phone’s rear camera. Align it with the EOS lens.", SMALL_TEXT, MUTED);
+        directionNote.setPadding(0, dp(6), 0, dp(6));
+        body.addView(directionNote);
+        CompletableFuture<CaptureWeather.Reading> lookup = report.weather;
+        if (!lookup.isDone()) {
+            addMetadataRow(body, "Weather", "Looking up capture conditions…");
+            lookup.thenRun(() -> main.post(() -> {
+                if (!destroyed && dialog.isShowing() && photo.conditions == report && report.weather == lookup) {
+                    showConditions(photo, dialog, body);
+                }
+            }));
+        } else {
+            CaptureWeather.Reading weather = lookup.getNow(null);
+            if (weather == null) {
+                addMetadataRow(body, "Weather", report.location == null
+                        ? "Unavailable · no fresh capture location"
+                        : "Unavailable · check internet connection");
+                if (report.location != null && conditionsEnabled && captureLocation.hasPermission()) {
+                    Button retry = button("Retry weather", view -> {
+                        if (conditionsEnabled && captureLocation.hasPermission()) {
+                            report.weather = captureWeather.request(report.location, report.captureTime, true);
+                            showConditions(photo, dialog, body);
+                        }
+                    });
+                    addSection(body, retry);
+                }
+            } else {
+                if (weather.description != null) addMetadataRow(body, "Weather", weather.description);
+                if (weather.temperature != null) addMetadataRow(body, "Temperature",
+                        String.format(Locale.getDefault(), "%.1f °C", weather.temperature));
+                if (weather.humidity != null) addMetadataRow(body, "Humidity",
+                        String.format(Locale.getDefault(), "%.0f%%", weather.humidity));
+                if (weather.windSpeed != null) addMetadataRow(body, "Wind speed",
+                        String.format(Locale.getDefault(), "%.1f km/h", weather.windSpeed));
+                String estimateTime = java.text.DateFormat.getDateTimeInstance(
+                        java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(new java.util.Date(weather.timeMillis));
+                addMetadataRow(body, "Hourly weather estimate", estimateTime);
+            }
+        }
+        TextView source = label("", SMALL_TEXT, MUTED);
+        source.setText(android.text.Html.fromHtml(
+                "Weather estimates by <a href=\"https://open-meteo.com/\">Open-Meteo</a> · CC BY 4.0",
+                android.text.Html.FROM_HTML_MODE_LEGACY));
+        source.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        source.setLinkTextColor(RED);
+        source.setPadding(0, dp(8), 0, 0);
+        body.addView(source);
     }
 
     private void showAddress(PreviewPhoto photo, AlertDialog dialog, TextView value, Button retry) {
-        boolean lookupAllowed = geotaggingEnabled && captureLocation.hasPermission();
+        boolean lookupAllowed = (geotaggingEnabled || conditionsEnabled) && captureLocation.hasPermission();
         retry.setOnClickListener(view -> {
-            if (geotaggingEnabled && captureLocation.hasPermission()) {
+            if ((geotaggingEnabled || conditionsEnabled) && captureLocation.hasPermission()) {
                 photo.address = captureLocation.lookUpAddress(photo.location);
             }
             showAddress(photo, dialog, value, retry);
@@ -2822,6 +3020,8 @@ public final class MainActivity extends Activity {
         destroyed = true;
         dashboardBackdropShade.animate().cancel();
         captureLocation.close();
+        captureDirection.stop();
+        captureWeather.close();
         ++generation;
         clearGallery();
         PreviewPhoto capture = latestCapture;

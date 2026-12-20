@@ -1,8 +1,10 @@
 # 5D Link
 
+**0.4.33** adds an optional **Photography conditions** report in Info for new captures. Enable **Conditions report** on the dashboard and grant location access. It records phone time and location, locally calculated sun elevation/azimuth, and the phone rear-camera direction when a reliable compass reading is available. Align the phone with the EOS lens for shooting direction. Open-Meteo supplies hourly estimates of temperature (°C), humidity, wind speed (km/h), and weather description. Weather lookup sends rounded coordinates and the capture date over HTTPS. **Save JPEG** embeds the report in XMP, preserving the original EXIF, Canon MakerNotes and JPEG image data. Weather depends on internet access and a fresh capture location. Old card photos receive no present-day conditions.
+
 **0.4.32** enables Delete for RAW (CR2) captures as well as JPEGs in all shooting modes. Confirmation names the exact file on the CF card. A RAW+JPEG pair is deleted one file at a time.
 
-[Download the 5D Link 0.4.32 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.32-debug.apk)
+[Download the 5D Link 0.4.33 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.33-debug.apk)
 
 **0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
 
@@ -143,3 +145,9 @@ A separate hardware experiment would need to verify capture to CF, JPEG retrieva
 The Canon VC-100 can carry the EOS 5D's composite video output to an EasyCAP capture adapter. This would capture the camera's playback display at composite video resolution. The 5D Classic has no Live View, and the USB Mini-B connection is still the path for full-resolution JPEGs.
 
 EasyCAP models use several chipsets. Before adding a video input, check the actual adapter's USB ID and whether it streams on the POCO F4. The UTV007 commonly uses USB ID `1b71:3002` and Linux's `usbtv` driver. Capture on Android needs compatible driver support or a separate USB capture implementation. 5D Link currently supports the Canon USB photo connection.
+
+## Photography conditions
+
+The report uses phone time at the camera file notification, or when the remote shutter command is sent. Weather is an hourly model estimate from [Open-Meteo](https://open-meteo.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The public API is intended for non-commercial use under its [API terms](https://open-meteo.com/en/terms). Sun elevation is geometric and excludes atmospheric refraction. Direction comes from the phone and is corrected to true north when location is available. Unreliable, stale, and near-vertical compass readings are omitted.
+
+Weather runs asynchronously and reuses responses for the same hour and rounded location. Offline or unavailable readings are marked unavailable, with Retry weather in Info. Save JPEG waits up to two seconds for weather before embedding the available report. Its XMP property is ConditionsReport in the 5D Link namespace. Compatible metadata tools can read it. Phone gallery apps may omit custom XMP fields from their own information screens. RAW copies and gallery batch copies preserve their original files. Disable Conditions report before saving to omit it from the saved JPEG.
