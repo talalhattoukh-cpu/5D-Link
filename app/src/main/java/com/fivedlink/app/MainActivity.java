@@ -56,6 +56,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -152,6 +153,8 @@ public final class MainActivity extends Activity {
     private CaptureWeather captureWeather;
     private CaptureDirection captureDirection;
     private Button conditionsButton;
+    private Button photographerButton;
+    private volatile PhotographerProfile photographerProfile;
     private boolean foreground;
     private boolean captureSession;
     private boolean remoteShutterInProgress;
@@ -238,14 +241,16 @@ public final class MainActivity extends Activity {
         final int cameraSession;
         final List<String> paths;
         final Uri folder;
+        final PhotographerProfile photographer;
         volatile boolean stopping;
         int completed;
         int copied;
 
-        BatchCopy(int cameraSession, List<String> paths, Uri folder) {
+        BatchCopy(int cameraSession, List<String> paths, Uri folder, PhotographerProfile photographer) {
             this.cameraSession = cameraSession;
             this.paths = paths;
             this.folder = folder;
+            this.photographer = photographer;
         }
     }
 
@@ -355,6 +360,7 @@ public final class MainActivity extends Activity {
         captureWeather = new CaptureWeather();
         captureDirection = new CaptureDirection(this);
         conditionsEnabled = getPreferences(MODE_PRIVATE).getBoolean(CONDITIONS_REPORT, false);
+        photographerProfile = getPreferences(MODE_PRIVATE).getBoolean("photographer_enabled", false) ? readPhotographerProfile() : null;
         geotaggingEnabled = getPreferences(MODE_PRIVATE).getBoolean(GPS_GEOTAGGING, false);
         buildDashboard();
         updateGeotaggingButton();
@@ -483,6 +489,9 @@ public final class MainActivity extends Activity {
         conditionsButton = button("", v -> showConditionsSettings());
         addSection(connectionColumn, conditionsButton);
         updateConditionsButton();
+        photographerButton = button("", v -> showPhotographerSettings());
+        updatePhotographerButton();
+        addSection(connectionColumn, photographerButton);
 
         diagnosticsCard = card();
         diagnosticsButton = button("Connection diagnostics  ⌄", v -> toggleDiagnostics());
@@ -788,6 +797,83 @@ public final class MainActivity extends Activity {
 
     private void updateConditionsButton() {
         conditionsButton.setText(conditionsEnabled ? "Conditions report  ·  On" : "Conditions report  ·  Off");
+    }
+
+    private PhotographerProfile readPhotographerProfile() {
+        android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        return new PhotographerProfile(prefs.getString("photographer_name", ""),
+                prefs.getString("photographer_copyright", ""), prefs.getString("photographer_email", ""),
+                prefs.getString("photographer_phone", ""), prefs.getString("photographer_website", ""));
+    }
+
+    private void updatePhotographerButton() {
+        photographerButton.setText(photographerProfile == null
+                ? "Photographer information  ·  Off" : "Photographer information  ·  On");
+    }
+
+    private void showPhotographerSettings() {
+        PhotographerProfile stored = readPhotographerProfile();
+        LinearLayout content = column();
+        content.setPadding(dp(20), dp(8), dp(20), dp(16));
+        Switch enabled = new Switch(this);
+        enabled.setText("Embed in saved JPEGs");
+        enabled.setTextColor(WHITE);
+        enabled.setChecked(photographerProfile != null);
+        enabled.setMinHeight(dp(48));
+        content.addView(enabled);
+        TextView explanation = label("Applies to Save JPEG and gallery copies, including older photos you select. "
+                + "Filled fields replace existing attribution; blank fields keep it. "
+                + "Contact details will be readable by anyone with the saved JPEG. "
+                + "Unicode uses XMP/IPTC Core; ASCII name and copyright also use EXIF. RAW copies keep their original metadata.", SMALL_TEXT, MUTED);
+        addSection(content, explanation);
+        String[] titles = {"Photographer name", "Copyright notice", "Contact email", "Contact phone", "Contact website"};
+        String[] values = {stored.name, stored.copyright, stored.email, stored.phone, stored.website};
+        EditText[] fields = new EditText[titles.length];
+        for (int i = 0; i < fields.length; i++) {
+            addSection(content, label(titles[i], SMALL_TEXT, MUTED));
+            EditText field = new EditText(this);
+            field.setText(values[i]);
+            field.setTextColor(WHITE);
+            field.setTextSize(ACTION_TEXT);
+            field.setSingleLine(true);
+            field.setSelectAllOnFocus(false);
+            field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(512)});
+            field.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | (i == 2 ? android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    : i == 4 ? android.text.InputType.TYPE_TEXT_VARIATION_URI : android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES));
+            field.setMinimumHeight(dp(48));
+            content.addView(field, new LinearLayout.LayoutParams(-1, -2));
+            fields[i] = field;
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Photographer & copyright")
+                .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String[] entered = new String[fields.length];
+            for (int i = 0; i < fields.length; i++) {
+                entered[i] = fields[i].getText().toString().trim();
+                for (int j = 0; j < entered[i].length(); j++) {
+                    if (Character.isISOControl(entered[i].charAt(j))) {
+                        fields[i].setError("Remove control characters");
+                        return;
+                    }
+                }
+            }
+            PhotographerProfile profile = new PhotographerProfile(entered[0], entered[1], entered[2], entered[3], entered[4]);
+            if (enabled.isChecked() && profile.isEmpty()) {
+                fields[0].setError("Enter at least one field or turn this option off");
+                return;
+            }
+            android.content.SharedPreferences.Editor prefs = getPreferences(MODE_PRIVATE).edit();
+            String[] keys = {"name", "copyright", "email", "phone", "website"};
+            for (int i = 0; i < keys.length; i++) prefs.putString("photographer_" + keys[i], entered[i]);
+            prefs.putBoolean("photographer_enabled", enabled.isChecked()).apply();
+            photographerProfile = enabled.isChecked() ? profile : null;
+            updatePhotographerButton();
+            dialog.dismiss();
+        }));
+        dialog.show();
     }
 
     private CaptureInfo captureInfo() {
@@ -1635,7 +1721,7 @@ public final class MainActivity extends Activity {
                 paths.add(path);
             }
         }
-        if (!paths.isEmpty() && batchCopy.compareAndSet(null, new BatchCopy(generation, paths, folder))) {
+        if (!paths.isEmpty() && batchCopy.compareAndSet(null, new BatchCopy(generation, paths, folder, photographerProfile))) {
             cameraGallery.showCopyProgress("Copying " + paths.size() + " photos…");
         }
     }
@@ -1655,6 +1741,7 @@ public final class MainActivity extends Activity {
         if (!batch.stopping && batch.completed < batch.paths.size()) {
             String path = batch.paths.get(batch.completed);
             File temporary = null;
+            File authored = null;
             try {
                 temporary = File.createTempFile("batch-copy-", ".jpg", getCacheDir());
                 camera.download(path, temporary);
@@ -1665,16 +1752,23 @@ public final class MainActivity extends Activity {
                     throw new IOException("JPEG size outside transfer limit");
                 }
                 String filename = path.substring(path.lastIndexOf('/') + 1);
+                File source = temporary;
+                if (batch.photographer != null) {
+                    authored = File.createTempFile("batch-photographer-", ".jpg", getCacheDir());
+                    batch.photographer.writeCopy(temporary, authored, getCacheDir());
+                    source = authored;
+                }
                 if (batch.folder == null) {
-                    PhotoStorage.saveToGallery(getContentResolver(), temporary, filename);
+                    PhotoStorage.saveToGallery(getContentResolver(), source, filename);
                 } else {
-                    PhotoStorage.saveJpegToFolder(getContentResolver(), temporary, filename, batch.folder);
+                    PhotoStorage.saveJpegToFolder(getContentResolver(), source, filename, batch.folder);
                 }
                 batch.copied++;
             } catch (IOException | RuntimeException e) {
                 postLog(ticket, "Could not copy " + path + ": " + e.getMessage());
             } finally {
                 deletePreviewFile(temporary);
+                deletePreviewFile(authored);
             }
             batch.completed++;
         }
@@ -2358,6 +2452,7 @@ public final class MainActivity extends Activity {
 
     private void writePhoto(PreviewPhoto photo, Uri destination) {
         boolean raw = savingFormat == SaveFormat.RAW;
+        PhotographerProfile photographer = raw ? null : photographerProfile;
         Location fix = !raw && geotaggingEnabled && captureLocation.hasPermission() ? photo.location : null;
         CompletableFuture<String> address = photo.address;
         PhotoConditions conditions = !raw && conditionsEnabled && captureLocation.hasPermission()
@@ -2365,6 +2460,7 @@ public final class MainActivity extends Activity {
         photoStorage.execute(() -> {
             File taggedCopy = null;
             File conditionsCopy = null;
+            File authoredCopy = null;
             CaptureWeather.Reading weather = null;
             boolean conditionsError = false;
             try {
@@ -2397,6 +2493,11 @@ public final class MainActivity extends Activity {
                         conditionsError = true;
                     }
                 }
+                if (photographer != null) {
+                    authoredCopy = File.createTempFile("photographer-", ".jpg", getCacheDir());
+                    photographer.writeCopy(source, authoredCopy, getCacheDir());
+                    source = authoredCopy;
+                }
                 if (destination == null && raw) {
                     PhotoStorage.saveRawToDownloads(getContentResolver(), source, photo.rawName);
                 } else if (destination == null) {
@@ -2422,6 +2523,7 @@ public final class MainActivity extends Activity {
                 });
             } finally {
                 deletePreviewFile(conditionsCopy);
+                deletePreviewFile(authoredCopy);
                 if (taggedCopy != null) {
                     taggedCopy.delete();
                 }

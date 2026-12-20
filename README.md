@@ -1,10 +1,12 @@
 # 5D Link
 
+**0.4.34** adds optional **Photographer information** settings, off by default. Enter a photographer name, copyright notice, email, phone, and website. These apply to **Save JPEG** (including embedded RAW previews) and JPEG gallery batch copies. Nonblank fields replace existing attribution; blank fields preserve it. Name and copyright use standard Dublin Core XMP, with ASCII values mirrored in EXIF Artist/Copyright. Unicode remains intact in XMP. Contact uses standard IPTC Core XMP CreatorContactInfo fields. These are metadata, not a visible watermark. Contact details are readable by recipients. Turning the option off preserves existing metadata and retains your settings for later. Original camera files and RAW copies stay unchanged. Export stops if photographer metadata cannot be written.
+
 **0.4.33** adds an optional **Photography conditions** report in Info for new captures. Enable **Conditions report** on the dashboard and grant location access. It records phone time and location, locally calculated sun elevation/azimuth, and the phone rear-camera direction when a reliable compass reading is available. Align the phone with the EOS lens for shooting direction. Open-Meteo supplies hourly estimates of temperature (°C), humidity, wind speed (km/h), and weather description. Weather lookup sends rounded coordinates and the capture date over HTTPS. **Save JPEG** embeds the report in XMP, preserving the original EXIF, Canon MakerNotes and JPEG image data. Weather depends on internet access and a fresh capture location. Old card photos receive no present-day conditions.
 
 **0.4.32** enables Delete for RAW (CR2) captures as well as JPEGs in all shooting modes. Confirmation names the exact file on the CF card. A RAW+JPEG pair is deleted one file at a time.
 
-[Download the 5D Link 0.4.33 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.33-debug.apk)
+[Download the 5D Link 0.4.34 APK](https://github.com/talalhattoukh-cpu/5D-Link/raw/refs/heads/main/apk/5D-Link-0.4.34-debug.apk)
 
 **0.4.31** uses a plain black Android startup frame before the welcome page, removing the brief cropped square logo on Android 12 and later. The rounded artwork appears on the welcome page.
 

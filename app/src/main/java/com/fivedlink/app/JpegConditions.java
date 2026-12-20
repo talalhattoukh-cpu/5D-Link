@@ -25,6 +25,10 @@ final class JpegConditions {
     private JpegConditions() { }
 
     static void writeCopy(File source, File destination, String report) throws IOException {
+        writeCopy(source, destination, report, null);
+    }
+
+    static void writeCopy(File source, File destination, String report, PhotographerProfile profile) throws IOException {
         try (RandomAccessFile input = new RandomAccessFile(source, "r")) {
             if (input.readUnsignedShort() != 0xffd8) {
                 throw new IOException("Invalid JPEG");
@@ -56,10 +60,10 @@ final class JpegConditions {
                 }
                 input.seek(next);
             }
-            byte[] xml = merge(existing, report).getBytes(StandardCharsets.UTF_8);
+            byte[] xml = merge(existing, report, profile).getBytes(StandardCharsets.UTF_8);
             int size = 2 + XMP.length + xml.length;
             if (size > 65535) {
-                throw new IOException("Insufficient XMP space for conditions report");
+                throw new IOException("Insufficient XMP space for metadata");
             }
             try (DataOutputStream output = new DataOutputStream(new FileOutputStream(destination))) {
                 input.seek(0);
@@ -75,8 +79,12 @@ final class JpegConditions {
         }
     }
 
-    // Merge the report into a standard XMP packet while retaining existing properties.
+    // Merge into a standard XMP packet while retaining unrelated properties.
     static String merge(String existing, String report) throws IOException {
+        return merge(existing, report, null);
+    }
+
+    private static String merge(String existing, String report, PhotographerProfile profile) throws IOException {
         String original = existing == null
                 ? "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"" + RDF + "\"/></x:xmpmeta>"
                 : existing;
@@ -89,6 +97,9 @@ final class JpegConditions {
             input.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
             input.setInput(new StringReader(original));
             int skippedDepth = -1;
+            int contactDepth = -1;
+            int contactDescription = -1;
+            boolean contactExists = false;
             for (int event = input.getEventType(); event != XmlPullParser.END_DOCUMENT; event = input.nextToken()) {
                 if (event == XmlPullParser.DOCDECL) {
                     throw new IOException("XMP document declarations are unsupported");
@@ -98,7 +109,20 @@ final class JpegConditions {
                     continue;
                 }
                 if (event == XmlPullParser.START_TAG) {
-                    if (CONDITIONS.equals(input.getNamespace()) && PROPERTY.equals(input.getName())) {
+                    if (profile != null && profile.hasContact()
+                            && PhotographerProfile.IPTC.equals(input.getNamespace())
+                            && "CreatorContactInfo".equals(input.getName())) {
+                        if (contactExists) throw new IOException("Multiple IPTC contact structures are unsupported");
+                        if (input.getAttributeValue(RDF, "resource") != null)
+                            throw new IOException("Referenced IPTC contact structure is unsupported");
+                        contactDepth = input.getDepth();
+                        contactExists = true;
+                    } else if (contactDepth >= 0 && input.getDepth() == contactDepth + 1
+                            && RDF.equals(input.getNamespace()) && "Description".equals(input.getName())) {
+                        contactDescription = input.getDepth();
+                    }
+                    if ((report != null && CONDITIONS.equals(input.getNamespace()) && PROPERTY.equals(input.getName()))
+                            || (profile != null && profile.replaces(input.getNamespace(), input.getName()))) {
                         skippedDepth = input.getDepth();
                         continue;
                     }
@@ -109,19 +133,31 @@ final class JpegConditions {
                     }
                     output.startTag(input.getNamespace(), input.getName());
                     for (int i = 0; i < input.getAttributeCount(); i++) {
-                        if (CONDITIONS.equals(input.getAttributeNamespace(i))
-                                && PROPERTY.equals(input.getAttributeName(i))) continue;
+                        if ((report != null && CONDITIONS.equals(input.getAttributeNamespace(i))
+                                && PROPERTY.equals(input.getAttributeName(i)))
+                                || (profile != null && profile.replaces(input.getAttributeNamespace(i), input.getAttributeName(i)))) continue;
                         output.attribute(input.getAttributeNamespace(i), input.getAttributeName(i), input.getAttributeValue(i));
                     }
                 } else if (event == XmlPullParser.END_TAG) {
+                    if (contactDepth >= 0 && (input.getDepth() == contactDescription
+                            || (input.getDepth() == contactDepth && contactDescription == -1))) {
+                        profile.writeContact(output);
+                    }
+                    if (input.getDepth() == contactDepth) {
+                        contactDepth = -1;
+                        contactDescription = -1;
+                    }
                     if (RDF.equals(input.getNamespace()) && "RDF".equals(input.getName()) && !added) {
-                        output.setPrefix("fivedlink", CONDITIONS);
-                        output.startTag(RDF, "Description");
-                        output.attribute(RDF, "about", "");
-                        output.startTag(CONDITIONS, PROPERTY);
-                        output.text(report);
-                        output.endTag(CONDITIONS, PROPERTY);
-                        output.endTag(RDF, "Description");
+                        if (profile != null) profile.writeXmp(output, contactExists);
+                        if (report != null) {
+                            output.setPrefix("fivedlink", CONDITIONS);
+                            output.startTag(RDF, "Description");
+                            output.attribute(RDF, "about", "");
+                            output.startTag(CONDITIONS, PROPERTY);
+                            output.text(report);
+                            output.endTag(CONDITIONS, PROPERTY);
+                            output.endTag(RDF, "Description");
+                        }
                         added = true;
                     }
                     output.endTag(input.getNamespace(), input.getName());
@@ -139,7 +175,7 @@ final class JpegConditions {
             }
             output.flush();
         } catch (XmlPullParserException | IllegalArgumentException failure) {
-            throw new IOException("Could not merge conditions into XMP", failure);
+            throw new IOException("Could not merge JPEG metadata into XMP", failure);
         }
         if (!added) throw new IOException("Missing XMP RDF directory");
         return writer.toString();

@@ -22,6 +22,12 @@ final class JpegGeotag {
     private JpegGeotag() { }
 
     static void writeCopy(File source, File destination, Location location, String address) throws IOException {
+        rewriteExif(source, destination, original -> addGpsDirectory(original, location, address));
+    }
+
+    interface ExifEdit { byte[] apply(byte[] original) throws IOException; }
+
+    static void rewriteExif(File source, File destination, ExifEdit edit) throws IOException {
         try (RandomAccessFile input = new RandomAccessFile(source, "r")) {
             if (input.readUnsignedShort() != 0xffd8) {
                 throw new IOException("Invalid JPEG");
@@ -56,7 +62,7 @@ final class JpegGeotag {
                 }
                 input.seek(next);
             }
-            byte[] geotagged = addGpsDirectory(original, location, address);
+            byte[] geotagged = edit.apply(original);
             try (DataOutputStream output = new DataOutputStream(new FileOutputStream(destination))) {
                 input.seek(0);
                 copyBytes(input, output, start);
