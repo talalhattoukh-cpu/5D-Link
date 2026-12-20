@@ -100,7 +100,7 @@ public final class MainActivity extends Activity {
     private static final int CONDITIONS_LOCATION_PERMISSION = 4;
     private static final String CONDITIONS_REPORT = "conditions_report";
     private static final String GPS_GEOTAGGING = "gps_geotagging";
-    private static final int REVIEW_GAP_DP = 8;
+    private static final int REVIEW_GAP_DP = SPACE;
     private static final float DISCONNECTED_BACKDROP_SHADE = 0.44f;
     private static final int RECENT_PHOTO_LIMIT = 5;
     private static final long MAX_PREVIEW_PIXELS = 20_000_000L;
@@ -391,11 +391,11 @@ public final class MainActivity extends Activity {
         dashboard.setFillViewport(true);
         root.addView(dashboard, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout page = column();
-        page.setPadding(dp(16), dp(14), dp(16), dp(20));
+        page.setPadding(dp(PAGE_INSET), dp(SECTION_GAP), dp(PAGE_INSET), dp(SECTION_GAP));
         dashboard.addView(page);
 
         dashboardHero = new FrameLayout(this);
-        dashboardHero.setBackground(surface(BLACK, BORDER, 16));
+        dashboardHero.setBackground(surface(BLACK, BORDER, CARD_RADIUS));
         dashboardHero.setClipToOutline(true);
         dashboardBackdrop = new ImageView(this);
         dashboardBackdrop.setImageResource(R.drawable.dashboard_eos_5d);
@@ -420,7 +420,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout titleBlock = column();
         titleBlock.setPadding(dp(16), dp(10), dp(16), dp(10));
-        titleBlock.addView(heading("5D Link", 30));
+        titleBlock.addView(heading("5D Link", HERO_TEXT));
         titleBlock.addView(label("EOS 5D photo receiver", 13, MUTED));
         dashboardHero.addView(titleBlock, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
         page.addView(dashboardHero, new LinearLayout.LayoutParams(-1, dp(148)));
@@ -477,7 +477,7 @@ public final class MainActivity extends Activity {
         addAction(actions, galleryShortcut);
         addSection(connectionColumn, actions);
         remoteShutterButton = button("Shutter", v -> confirmRemoteShutter());
-        remoteShutterButton.setMinimumHeight(dp(70));
+        remoteShutterButton.setMinimumHeight(dp(REVIEW_HEIGHT));
         remoteShutterButton.setPadding(dp(8), dp(10), dp(8), dp(10));
         remoteShutterButton.setBackground(touchSurface(RED_SURFACE, RED_BORDER, BUTTON_RADIUS));
         remoteShutterButton.setCompoundDrawablePadding(dp(4));
@@ -517,7 +517,7 @@ public final class MainActivity extends Activity {
             return false;
         });
         logView.setPadding(dp(10), dp(8), dp(10), dp(8));
-        logView.setBackground(surface(BLACK, BORDER, 8));
+        logView.setBackground(surface(BLACK, BORDER, BUTTON_RADIUS));
         LinearLayout.LayoutParams logLayout = new LinearLayout.LayoutParams(-1, dp(144));
         logLayout.topMargin = dp(8);
         logPanel.addView(logView, logLayout);
@@ -554,8 +554,7 @@ public final class MainActivity extends Activity {
         photoShootingMode = label("", 13, MUTED);
         photoShootingMode.setVisibility(View.GONE);
         photoCard.addView(photoShootingMode);
-        photoExposure = new LinearLayout(this);
-        photoCard.addView(photoExposure, new LinearLayout.LayoutParams(-1, -2));
+        photoExposure = exposureRow(photoCard);
         dashboardPhoto = new ImageView(this);
         dashboardPhoto.setScaleType(ImageView.ScaleType.FIT_CENTER);
         dashboardPhoto.setBackground(surface(BLACK, BORDER, 12));
@@ -613,7 +612,7 @@ public final class MainActivity extends Activity {
         connectionIndicator = label("", 12, WHITE);
         connectionIndicator.setSingleLine(true);
         connectionIndicator.setEllipsize(TextUtils.TruncateAt.END);
-        connectionIndicator.setBackground(surface(0xeb1c1e23, BORDER, 16));
+        connectionIndicator.setBackground(surface(GRAPHITE, BORDER, BUTTON_RADIUS));
         connectionIndicator.setPadding(dp(9), dp(5), dp(9), dp(5));
         connectionIndicator.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         connectionSlot.addView(connectionIndicator, new FrameLayout.LayoutParams(-2, -2, Gravity.END));
@@ -633,7 +632,7 @@ public final class MainActivity extends Activity {
         photoPosition.setGravity(Gravity.CENTER);
         photoPosition.setMaxLines(2);
         photoPosition.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        photoPosition.setBackground(surface(0xd91c1e23, BORDER, 16));
+        photoPosition.setBackground(surface(GRAPHITE, BORDER, BUTTON_RADIUS));
         photoPosition.setPadding(dp(10), dp(5), dp(10), dp(5));
         LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-2, -2);
         position.setMarginStart(dp(REVIEW_GAP_DP));
@@ -643,20 +642,11 @@ public final class MainActivity extends Activity {
         historyControls.addView(newerButton);
         footer.addView(historyControls, new LinearLayout.LayoutParams(-2, -2));
 
-        monitorControls = new LinearLayout(this) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                if (View.MeasureSpec.getMode(widthSpec) != View.MeasureSpec.UNSPECIFIED) {
-                    widthSpec = View.MeasureSpec.makeMeasureSpec(
-                            Math.min(View.MeasureSpec.getSize(widthSpec), dp(480)), View.MeasureSpec.EXACTLY);
-                }
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
+        monitorControls = new ReviewDock(this);
         monitorControls.setGravity(Gravity.CENTER);
         int dockPadding = dp(REVIEW_GAP_DP);
         monitorControls.setPadding(dockPadding, dockPadding, dockPadding, dockPadding);
-        monitorControls.setBackground(surface(0xf3212329, BORDER, 20));
+        monitorControls.setBackground(surface(GRAPHITE, BORDER, DOCK_RADIUS));
         zoomButton = reviewAction("100%", R.drawable.ic_review_zoom, WHITE, v -> preview.toggleActualPixels());
         zoomButton.setContentDescription("Zoom to actual pixels");
         zoomButton.setVisibility(View.GONE);
@@ -817,7 +807,7 @@ public final class MainActivity extends Activity {
         content.setPadding(dp(20), dp(8), dp(20), dp(16));
         Switch enabled = new Switch(this);
         enabled.setText("Embed in saved JPEGs");
-        enabled.setTextColor(WHITE);
+        UiStyle.text(enabled, BODY_TEXT, WHITE, false);
         enabled.setChecked(photographerProfile != null);
         enabled.setMinHeight(dp(48));
         content.addView(enabled);
@@ -834,7 +824,7 @@ public final class MainActivity extends Activity {
             EditText field = new EditText(this);
             field.setText(values[i]);
             field.setTextColor(WHITE);
-            field.setTextSize(ACTION_TEXT);
+            UiStyle.input(field);
             field.setSingleLine(true);
             field.setSelectAllOnFocus(false);
             field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(512)});
@@ -2797,9 +2787,11 @@ public final class MainActivity extends Activity {
     private LinearLayout exposureRow(LinearLayout parent) {
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
         LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
         scroll.addView(row);
-        parent.addView(scroll, new LinearLayout.LayoutParams(-2, -2));
+        parent.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
         return row;
     }
 
@@ -2807,19 +2799,13 @@ public final class MainActivity extends Activity {
         row.removeAllViews();
         row.setVisibility(labels.isEmpty() ? View.GONE : View.VISIBLE);
         for (String value : labels) {
-            TextView chip = label(value, 13, WHITE);
-            boolean dashboardChip = row == photoExposure;
-            int inset = dashboardChip ? dp(3) : dp(9);
-            chip.setPadding(inset, dp(4), inset, dp(4));
-            chip.setBackground(surface(0xf0212329, BORDER, 9));
-            LinearLayout.LayoutParams params = dashboardChip ? new LinearLayout.LayoutParams(0, dp(32), 1)
-                    : new LinearLayout.LayoutParams(-2, -2);
-            if (dashboardChip) {
-                chip.setGravity(Gravity.CENTER);
-                chip.setMaxLines(1);
-                chip.setAutoSizeTextTypeUniformWithConfiguration(9, 13, 1, TypedValue.COMPLEX_UNIT_SP);
-            }
-            params.setMargins(dp(2), dp(5), dp(2), dp(5));
+            TextView chip = label(value, SMALL_TEXT, WHITE);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(SPACE), dp(SPACE_SMALL), dp(SPACE), dp(SPACE_SMALL));
+            chip.setBackground(surface(CONTROL, BORDER, BUTTON_RADIUS));
+            chip.setSingleLine(true);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(CHIP_HEIGHT));
+            params.setMargins(dp(SPACE / 2), dp(SPACE), dp(SPACE / 2), dp(SPACE));
             row.addView(chip, params);
         }
     }
@@ -2975,7 +2961,7 @@ public final class MainActivity extends Activity {
 
     private void addPhotographerInfo(LinearLayout parent, PreviewPhoto photo) {
         LinearLayout group = card();
-        group.addView(heading("Photographer & copyright", 16));
+        group.addView(heading("Photographer & copyright", TITLE_TEXT));
         if (photo.jpegExported) {
             addMetadataRow(group, "Last saved JPEG", photo.savedPhotographer == null
                     ? "No photographer information added" : "Photographer information embedded");
@@ -3068,20 +3054,22 @@ public final class MainActivity extends Activity {
 
     private void addHistogramControls(LinearLayout body, PreviewPhoto photo) {
         PhotoHistogram histogram = photo.histogram;
-        addSection(body, heading("Histogram", 18));
+        addSection(body, heading("Histogram", TITLE_TEXT));
         HistogramView plot = new HistogramView(this, histogram);
-        plot.setBackground(surface(BLACK, BORDER, 9));
+        plot.setBackground(surface(BLACK, BORDER, BUTTON_RADIUS));
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(112));
         size.topMargin = dp(6);
         body.addView(plot, size);
         Switch rgb = new Switch(this);
         rgb.setText("RGB channels");
-        rgb.setMinHeight(dp(48));
+        rgb.setMinHeight(dp(BUTTON_HEIGHT));
+        UiStyle.text(rgb, BODY_TEXT, WHITE, false);
         rgb.setOnCheckedChangeListener((view, enabled) -> plot.showRgb(enabled));
         body.addView(rgb);
         Switch clipping = new Switch(this);
         clipping.setText("Clipping indicators");
-        clipping.setMinHeight(dp(48));
+        clipping.setMinHeight(dp(BUTTON_HEIGHT));
+        UiStyle.text(clipping, BODY_TEXT, WHITE, false);
         body.addView(clipping);
         TextView values = label(String.format(Locale.getDefault(),
                 "Red highlights   %.1f%%   ·   Blue shadows   %.1f%%\nEstimated from the JPEG preview. Highlights count any channel at 255. Shadows count pixels with all channels at 0.",
@@ -3205,9 +3193,7 @@ public final class MainActivity extends Activity {
     private TextView label(String text, int size, int color) {
         TextView view = new TextView(this);
         view.setText(text);
-        view.setTextSize(size);
-        view.setTypeface(BODY_FACE);
-        view.setTextColor(color);
+        UiStyle.text(view, size == 13 ? BODY_TEXT : size, color, false);
         return view;
     }
 
@@ -3225,30 +3211,31 @@ public final class MainActivity extends Activity {
 
     private LinearLayout card() {
         LinearLayout view = column();
-        view.setPadding(dp(14), dp(12), dp(14), dp(12));
-        view.setBackground(surface(GRAPHITE, BORDER, 15));
+        view.setPadding(dp(SECTION_GAP), dp(SECTION_GAP), dp(SECTION_GAP), dp(SECTION_GAP));
+        view.setBackground(surface(GRAPHITE, BORDER, CARD_RADIUS));
         return view;
     }
 
     private void addSection(LinearLayout parent, View view) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.topMargin = dp(12);
+        params.topMargin = dp(SECTION_GAP);
         parent.addView(view, params);
     }
 
     private void addAction(LinearLayout parent, View view) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
-        params.leftMargin = dp(3);
-        params.rightMargin = dp(3);
+        if (parent.getDividerDrawable() == null) {
+            GradientDrawable gap = new GradientDrawable();
+            gap.setColor(Color.TRANSPARENT);
+            gap.setSize(dp(SPACE), 1);
+            parent.setDividerDrawable(gap);
+            parent.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        }
         parent.addView(view, params);
     }
 
     private GradientDrawable surface(int fill, int border, int radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(fill);
-        shape.setStroke(dp(1), border);
-        shape.setCornerRadius(dp(radius));
-        return shape;
+        return UiStyle.shape(this, fill, border, radius);
     }
 
     private RippleDrawable touchSurface(int fill, int border, int radius) {
@@ -3257,30 +3244,23 @@ public final class MainActivity extends Activity {
 
     private Button button(String text, View.OnClickListener action) {
         Button view = new Button(this);
-        view.setAllCaps(false);
         view.setText(text);
-        view.setTextSize(ACTION_TEXT);
-        view.setTypeface(MEDIUM_FACE);
-        view.setTextColor(new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}},
-                new int[]{DISABLED, WHITE}));
-        view.setMinWidth(dp(BUTTON_HEIGHT));
-        view.setMinimumWidth(dp(BUTTON_HEIGHT));
-        view.setMinimumHeight(dp(BUTTON_HEIGHT));
-        view.setPadding(dp(8), 0, dp(8), 0);
-        view.setStateListAnimator(null);
-        view.setBackground(touchSurface(CONTROL, BORDER, BUTTON_RADIUS));
+        UiStyle.button(view, false);
         view.setOnClickListener(action);
         return view;
     }
 
     private void addReviewAction(Button action) {
         // Equal-width actions remain inside one dock, including at 320 dp width.
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(64), 1);
+        float fontScale = getResources().getConfiguration().fontScale;
+        int height = Math.max(REVIEW_HEIGHT, Math.round(40 + 32 * fontScale));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(height), 1);
         action.setMinimumWidth(0);
         action.setMinWidth(0);
-        action.setPadding(dp(4), dp(5), dp(4), dp(5));
+        action.setPadding(dp(SPACE_SMALL), dp(SPACE), dp(SPACE_SMALL), dp(SPACE));
+        action.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         action.setMaxLines(2);
-        action.setAutoSizeTextTypeUniformWithConfiguration(9, SMALL_TEXT, 1, TypedValue.COMPLEX_UNIT_SP);
+        action.setTextSize(SMALL_TEXT);
         params.setMarginStart(dp(REVIEW_GAP_DP) / 2);
         params.setMarginEnd(dp(REVIEW_GAP_DP) / 2);
         monitorControls.addView(action, params);
@@ -3292,7 +3272,7 @@ public final class MainActivity extends Activity {
         view.setTextSize(SMALL_TEXT);
         view.setIncludeFontPadding(false);
         view.setPadding(dp(8), dp(5), dp(8), dp(5));
-        view.setCompoundDrawablePadding(dp(3));
+        view.setCompoundDrawablePadding(dp(SPACE_SMALL));
         reviewIcon(view, icon, color);
         return view;
     }

@@ -4,11 +4,8 @@ import static com.fivedlink.app.UiStyle.*;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -72,7 +69,7 @@ public final class WelcomeActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("Welcome to 5D Link");
         title.setTextColor(WHITE);
-        title.setTextSize(26);
+        title.setTextSize(HERO_TEXT);
         title.setTypeface(MEDIUM_FACE);
         title.setGravity(alignment);
         if (Build.VERSION.SDK_INT >= 28) {
@@ -83,28 +80,17 @@ public final class WelcomeActivity extends Activity {
         TextView description = new TextView(this);
         description.setText("Connect your EOS 5D to review and save your photographs.");
         description.setTextColor(MUTED);
-        description.setTextSize(ACTION_TEXT);
+        description.setTextSize(BODY_TEXT);
         description.setTypeface(BODY_FACE);
         description.setGravity(alignment);
-        description.setLineSpacing(dp(3), 1);
+        description.setLineSpacing(dp(2), 1);
         LinearLayout.LayoutParams descriptionLayout = new LinearLayout.LayoutParams(-1, -2);
         descriptionLayout.topMargin = dp(12);
         details.addView(description, descriptionLayout);
 
         Button enter = new Button(this);
         enter.setText("Open dashboard");
-        enter.setAllCaps(false);
-        enter.setTextColor(WHITE);
-        enter.setTextSize(ACTION_TEXT);
-        enter.setTypeface(MEDIUM_FACE);
-        enter.setMinimumHeight(dp(52));
-        enter.setPadding(dp(16), dp(10), dp(16), dp(10));
-        enter.setStateListAnimator(null);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(RED_SURFACE);
-        background.setStroke(dp(1), RED_BORDER);
-        background.setCornerRadius(dp(BUTTON_RADIUS));
-        enter.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28ffffff), background, null));
+        UiStyle.button(enter, true);
         enter.setOnClickListener(view -> {
             enter.setEnabled(false);
             startActivity(new Intent(this, MainActivity.class)

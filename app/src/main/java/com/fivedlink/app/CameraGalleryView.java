@@ -59,38 +59,43 @@ final class CameraGalleryView extends LinearLayout {
         this.refreshButton = refreshButton;
         this.visibleFiles = visibleFiles;
         setOrientation(VERTICAL);
-        setPadding(dp(12), dp(10), dp(12), dp(10));
+        setPadding(dp(PAGE_INSET), dp(SECTION_GAP), dp(PAGE_INSET), dp(SECTION_GAP));
         setFocusableInTouchMode(true);
 
         LinearLayout header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(back);
+        FrameLayout backSlot = new FrameLayout(context);
+        FrameLayout refreshSlot = new FrameLayout(context);
+        header.addView(backSlot, new LayoutParams(0, -2, 1));
+        backSlot.addView(back, new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         TextView title = text("Gallery", TITLE_TEXT, WHITE);
         title.setTypeface(MEDIUM_FACE);
-        title.setPadding(dp(10), 0, 0, 0);
-        header.addView(title, new LayoutParams(0, -2, 1));
-        header.addView(refreshButton);
+        title.setPadding(dp(SPACE), 0, dp(SPACE), 0);
+        title.setGravity(Gravity.CENTER);
+        header.addView(title, new LayoutParams(-2, -2));
+        header.addView(refreshSlot, new LayoutParams(0, -2, 1));
+        refreshSlot.addView(refreshButton, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
         addView(header);
 
-        status = text("", 13, MUTED);
+        status = text("", BODY_TEXT, MUTED);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setPadding(0, dp(5), 0, dp(8));
+        status.setPadding(0, dp(SPACE), 0, dp(SPACE));
         addView(status);
 
         search = new EditText(context);
         search.setSingleLine(true);
-        search.setTextSize(ACTION_TEXT);
+        UiStyle.input(search);
         search.setHint("Find a filename or folder");
         addView(search, new LayoutParams(-1, -2));
 
         grid = new GridView(context);
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(dp(100));
-        grid.setHorizontalSpacing(dp(6));
-        grid.setVerticalSpacing(dp(6));
+        grid.setHorizontalSpacing(dp(SPACE));
+        grid.setVerticalSpacing(dp(SPACE));
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         grid.setClipToPadding(false);
-        grid.setPadding(0, dp(6), 0, dp(6));
+        grid.setPadding(0, dp(SPACE), 0, dp(SPACE));
         addView(grid, new LayoutParams(-1, 0, 1));
         adapter = new FileAdapter(thumbnail);
         grid.setAdapter(adapter);
@@ -143,13 +148,18 @@ final class CameraGalleryView extends LinearLayout {
         });
         copy.setOnClickListener(view -> copyPhotos.accept(new ArrayList<>(selected)));
         selectionActions = new LinearLayout(getContext());
-        selectionActions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        selectionActions.setGravity(Gravity.CENTER);
         selectionActions.addView(select);
         LayoutParams copyLayout = new LayoutParams(-2, -2);
         copyLayout.setMarginStart(dp(8));
         selectionActions.addView(copy, copyLayout);
-        selectionActions.addView(stop);
-        addView(selectionActions, 2);
+        LayoutParams stopLayout = new LayoutParams(-2, -2);
+        stopLayout.setMarginStart(dp(SPACE));
+        selectionActions.addView(stop, stopLayout);
+        LayoutParams selectionLayout = new LayoutParams(-1, -2);
+        selectionLayout.topMargin = dp(SPACE);
+        selectionLayout.bottomMargin = dp(SPACE);
+        addView(selectionActions, 2, selectionLayout);
         updateControls();
     }
 
@@ -340,9 +350,7 @@ final class CameraGalleryView extends LinearLayout {
     private TextView text(String value, int size, int color) {
         TextView view = new TextView(getContext());
         view.setText(value);
-        view.setTextSize(size);
-        view.setTypeface(BODY_FACE);
-        view.setTextColor(color);
+        UiStyle.text(view, size, color, false);
         return view;
     }
 
@@ -375,7 +383,7 @@ final class CameraGalleryView extends LinearLayout {
             tile.selection.setVisibility(selecting && contains(path) ? VISIBLE : GONE);
             boolean picked = selected.contains(path);
             tile.selection.setText(picked ? "✓" : "○");
-            tile.selection.setBackgroundColor(picked ? RED_SURFACE : GRAPHITE);
+            tile.selection.setBackground(UiStyle.shape(getContext(), picked ? RED_SURFACE : GRAPHITE, BORDER, BUTTON_RADIUS));
             tile.setSelected(picked);
             tile.setContentDescription(path.startsWith("/") ? path : name);
             return tile;
@@ -391,7 +399,8 @@ final class CameraGalleryView extends LinearLayout {
         Tile() {
             super(CameraGalleryView.this.getContext());
             setLayoutParams(new AbsListView.LayoutParams(-1, dp(112)));
-            setBackgroundColor(CONTROL);
+            setBackground(UiStyle.shape(getContext(), CONTROL, BORDER, BUTTON_RADIUS));
+            setClipToOutline(true);
             image = new ImageView(getContext());
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
