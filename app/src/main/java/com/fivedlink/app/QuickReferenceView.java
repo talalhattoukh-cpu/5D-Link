@@ -1,8 +1,6 @@
 package com.fivedlink.app;
 
 import static com.fivedlink.app.UiStyle.*;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.RippleDrawable;
@@ -13,7 +11,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -67,7 +64,7 @@ final class QuickReferenceView extends ScrollView {
         details.setPadding(dp(SECTION_GAP), dp(SECTION_GAP), dp(SECTION_GAP), dp(SECTION_GAP));
         details.setBackground(UiStyle.shape(context, GRAPHITE, BORDER, CARD_RADIUS));
         add(page, details);
-        add(page, text("Guide only · Set these controls on your camera. Copying does not apply settings or change your photograph.", SMALL_TEXT, MUTED, false));
+        add(page, text("Guide only · Set these controls on your camera. Adjust exposure for the available light and your lens.", SMALL_TEXT, MUTED, false));
         select(0);
     }
 
@@ -97,28 +94,10 @@ final class QuickReferenceView extends ScrollView {
         }
         add(details, text("Why these settings", SUBTITLE_TEXT, WHITE, true));
         add(details, text(scenario[7], BODY_TEXT, MUTED, false));
-        Button copy = new CenteredButton(getContext());
-        UiStyle.button(copy, false);
-        copy.setText("Copy settings");
-        copy.setOnClickListener(v -> {
-            ClipboardManager clipboard = getContext().getSystemService(ClipboardManager.class);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("5D Link quick reference", settingsText()));
-                Toast.makeText(getContext(), "Guide settings copied", Toast.LENGTH_SHORT).show();
-            }
-        });
-        add(details, copy);
-    }
-
-    String settingsText() {
-        String[] scenario = DATA[selected];
-        StringBuilder text = new StringBuilder("5D Link · ").append(scenario[0]).append("\nStarting points, not a fixed exposure.\n");
-        for (int i = 0; i < FIELDS.length; i++) text.append(FIELDS[i]).append(": ").append(scenario[i + 1]).append('\n');
-        return text.append('\n').append(scenario[7]).toString();
     }
 
     private LinearLayout column() { LinearLayout view = new LinearLayout(getContext()); view.setOrientation(LinearLayout.VERTICAL); return view; }
-    private TextView text(String value, int size, int color, boolean medium) { TextView view = new TextView(getContext());view.setText(value);UiStyle.text(view,size,color,medium);return view; }
+    private TextView text(String value, int size, int color, boolean medium) { TextView view = new InterfaceTextView(getContext());view.setText(value);UiStyle.text(view,size,color,medium);return view; }
     private void add(LinearLayout parent, android.view.View child) { LinearLayout.LayoutParams item = new LinearLayout.LayoutParams(-1,-2);item.topMargin=dp(SECTION_GAP);parent.addView(child,item); }
     private int dp(float value) { return UiStyle.pixels(getContext(), value); }
 }

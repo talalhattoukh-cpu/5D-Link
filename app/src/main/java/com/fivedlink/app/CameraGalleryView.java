@@ -85,7 +85,7 @@ final class CameraGalleryView extends LinearLayout {
         search = new EditText(context);
         search.setSingleLine(true);
         UiStyle.input(search);
-        search.setHint("Find a filename or folder");
+        search.setHint(AppText.ui(context, "Find a filename or folder"));
         addView(search, new LayoutParams(-1, -2));
 
         grid = new GridView(context);
@@ -348,7 +348,7 @@ final class CameraGalleryView extends LinearLayout {
     }
 
     private TextView text(String value, int size, int color) {
-        TextView view = new TextView(getContext());
+        TextView view = new InterfaceTextView(getContext());
         view.setText(value);
         UiStyle.text(view, size, color, false);
         return view;

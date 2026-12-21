@@ -18,6 +18,9 @@ import android.widget.TextView;
 
 public final class WelcomeActivity extends Activity {
     @Override
+    protected void attachBaseContext(android.content.Context context) { super.attachBaseContext(AppLanguage.wrap(context)); }
+
+    @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         buildWelcome();
@@ -66,7 +69,7 @@ public final class WelcomeActivity extends Activity {
         detailsLayout.topMargin = landscape ? 0 : dp(24);
         content.addView(details, detailsLayout);
 
-        TextView title = new TextView(this);
+        TextView title = new InterfaceTextView(this);
         title.setText("Welcome to 5D Link");
         title.setTextColor(WHITE);
         title.setTextSize(HERO_TEXT);
@@ -77,7 +80,7 @@ public final class WelcomeActivity extends Activity {
         }
         details.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView description = new TextView(this);
+        TextView description = new InterfaceTextView(this);
         description.setText("Connect your EOS 5D to review and save your photographs.");
         description.setTextColor(MUTED);
         description.setTextSize(BODY_TEXT);

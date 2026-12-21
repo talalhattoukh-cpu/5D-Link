@@ -1,0 +1,508 @@
+<resources>
+    <string-array name="ui_source">
+        <item>Capture</item>
+        <item>Gallery</item>
+        <item>Guide</item>
+        <item>Settings</item>
+        <item>Dashboard</item>
+        <item>Back</item>
+        <item>App language</item>
+        <item>Language</item>
+        <item>Language saved. Reopen the app to apply it.</item>
+        <item>Language changes restart the screen when disconnected. If the camera is connected, reopen the app to apply the change.</item>
+        <item>Choose what to include with your photographs.</item>
+        <item>Location</item>
+        <item>Add GPS coordinates and an address to JPEG copies saved to your phone.</item>
+        <item>Photography conditions</item>
+        <item>Record capture time, location, sun position and weather for new captures. Weather uses your internet connection.</item>
+        <item>Photographer &amp; copyright</item>
+        <item>Add your name, copyright notice and contact information to saved JPEGs.</item>
+        <item>GPS geotagging</item>
+        <item>Conditions report</item>
+        <item>Photographer information</item>
+        <item>On</item>
+        <item>Off</item>
+        <item>Connection diagnostics</item>
+        <item>Copy log</item>
+        <item>Diagnostics copied</item>
+        <item>Quick reference</item>
+        <item>Choose a category for practical EOS 5D starting points. Available light, subject movement and your lens determine the final exposure.</item>
+        <item>Guide only · Set these controls on your camera. Adjust exposure for the available light and your lens.</item>
+        <item>Portrait</item>
+        <item>Landscape</item>
+        <item>Action</item>
+        <item>Street</item>
+        <item>Night</item>
+        <item>Close-up</item>
+        <item>Mode</item>
+        <item>Aperture</item>
+        <item>Shutter target</item>
+        <item>ISO starting range</item>
+        <item>Focus</item>
+        <item>Use</item>
+        <item>Why these settings</item>
+        <item>Connect</item>
+        <item>Disconnect</item>
+        <item>Check card</item>
+        <item>Shutter</item>
+        <item>Latest capture</item>
+        <item>Card photo</item>
+        <item>Info</item>
+        <item>Full screen</item>
+        <item>Screen orientation</item>
+        <item>Auto</item>
+        <item>Save JPEG</item>
+        <item>Save RAW</item>
+        <item>JPEG saved</item>
+        <item>RAW saved</item>
+        <item>Saving…</item>
+        <item>Delete</item>
+        <item>Fit</item>
+        <item>RAW preview</item>
+        <item>EOS 5D photo receiver</item>
+        <item>EOS 5D connected</item>
+        <item>Camera connected</item>
+        <item>Connected</item>
+        <item>Disconnected</item>
+        <item>Camera disconnected</item>
+        <item>Camera unplugged</item>
+        <item>No supported EOS 5D detected</item>
+        <item>Shoot in PC Connect to receive your first JPEG.</item>
+        <item>Press the camera shutter</item>
+        <item>Tap for controls</item>
+        <item>Welcome to 5D Link</item>
+        <item>Connect your EOS 5D to review and save your photographs.</item>
+        <item>Open dashboard</item>
+        <item>Find a filename or folder</item>
+        <item>Load from camera</item>
+        <item>Refresh card</item>
+        <item>Select</item>
+        <item>Copy</item>
+        <item>Stop</item>
+        <item>Done</item>
+        <item>Cancel</item>
+        <item>Save</item>
+        <item>Photos</item>
+        <item>Photos copied</item>
+        <item>Turn on</item>
+        <item>Turn off</item>
+        <item>Photographer name</item>
+        <item>Copyright notice</item>
+        <item>Contact email</item>
+        <item>Contact phone</item>
+        <item>Contact website</item>
+        <item>Embed in saved JPEGs</item>
+        <item>Remove control characters</item>
+        <item>Enter at least one field or turn this option off</item>
+        <item>Photographer</item>
+        <item>Copyright</item>
+        <item>Next JPEG save</item>
+        <item>Last saved JPEG</item>
+        <item>Photographer information is off</item>
+        <item>Will embed these details</item>
+        <item>Photographer information embedded</item>
+        <item>No photographer information added</item>
+        <item>These details apply to JPEG copies saved to your phone. The original camera file keeps its metadata.</item>
+        <item>Shutter speed</item>
+        <item>Shooting mode</item>
+        <item>Focal length</item>
+        <item>Captured</item>
+        <item>Camera</item>
+        <item>Lens</item>
+        <item>Exposure compensation</item>
+        <item>JPEG file size</item>
+        <item>Embedded JPEG size</item>
+        <item>RAW file size</item>
+        <item>Address</item>
+        <item>Address unavailable</item>
+        <item>Looking up address…</item>
+        <item>Retry address lookup</item>
+        <item>Phone capture time</item>
+        <item>Capture location</item>
+        <item>Location accuracy</item>
+        <item>Sun elevation</item>
+        <item>Sun direction</item>
+        <item>Weather</item>
+        <item>Temperature</item>
+        <item>Humidity</item>
+        <item>Wind speed</item>
+        <item>Hourly weather estimate</item>
+        <item>Unavailable</item>
+        <item>Looking up capture conditions…</item>
+        <item>Histogram</item>
+        <item>RGB channels</item>
+        <item>Clipping indicators</item>
+        <item>Detailed metadata</item>
+        <item>Technical fields</item>
+        <item>Back to Info</item>
+        <item>Back to details</item>
+        <item>Embedded photographer information</item>
+        <item>Exposure and lighting</item>
+        <item>Focus and drive</item>
+        <item>Image and processing</item>
+        <item>Camera and lens</item>
+        <item>Release shutter?</item>
+        <item>This will trigger one shot on the EOS 5D and save it to the CF card.</item>
+        <item>Take photo</item>
+        <item>Delete from camera?</item>
+        <item>Delete file</item>
+        <item>Reconnect the camera to delete this file</item>
+        <item>Open this photo again from the camera gallery to delete it</item>
+        <item>Delete this file from the camera card</item>
+        <item>Full auto</item>
+        <item>P · Program AE</item>
+        <item>Tv · Shutter priority</item>
+        <item>Av · Aperture priority</item>
+        <item>M · Manual</item>
+        <item>B · Bulb</item>
+        <item>tab</item>
+        <item>selected</item>
+        <item>Clear sky</item>
+        <item>Mainly clear</item>
+        <item>Partly cloudy</item>
+        <item>Overcast</item>
+        <item>Fog</item>
+        <item>Light rain</item>
+        <item>Moderate rain</item>
+        <item>Heavy rain</item>
+        <item>Automatic</item>
+        <item>Portrait orientation</item>
+        <item>Landscape orientation</item>
+        <item>Rime fog</item>
+        <item>Light drizzle</item>
+        <item>Moderate drizzle</item>
+        <item>Dense drizzle</item>
+        <item>Light freezing drizzle</item>
+        <item>Dense freezing drizzle</item>
+        <item>Light freezing rain</item>
+        <item>Heavy freezing rain</item>
+        <item>Light snow</item>
+        <item>Moderate snow</item>
+        <item>Heavy snow</item>
+        <item>Snow grains</item>
+        <item>Slight rain showers</item>
+        <item>Moderate rain showers</item>
+        <item>Violent rain showers</item>
+        <item>Slight snow showers</item>
+        <item>Heavy snow showers</item>
+        <item>Thunderstorm</item>
+        <item>Thunderstorm with slight hail</item>
+        <item>Thunderstorm with heavy hail</item>
+        <item>Image and color</item>
+        <item>Retry weather</item>
+        <item>no fresh capture location</item>
+        <item>check internet connection</item>
+        <item>Weather estimates by</item>
+        <item>Freezing drizzle</item>
+        <item>Freezing rain</item>
+        <item>Light snow showers</item>
+        <item>Permanently delete this JPEG file from the CF card?</item>
+        <item>Permanently delete this RAW (CR2) file from the CF card?</item>
+        <item>Only this file will be deleted. Any saved copy on your phone stays there.</item>
+        <item>Delete JPEG</item>
+        <item>Delete RAW (CR2)</item>
+        <item>Could not save photo</item>
+        <item>Saved to Pictures/5D Link</item>
+        <item>Photo saved</item>
+        <item>Photo saved with location</item>
+        <item>Photo saved without location</item>
+        <item>Photo saved with conditions</item>
+        <item>Photo saved with conditions · weather unavailable</item>
+        <item>RAW preview saved as JPEG</item>
+        <item>RAW saved to Download/5D Link</item>
+        <item>Camera disconnected before the RAW could be saved</item>
+        <item>f/2–f/4, if your lens supports it</item>
+        <item>1/125 s or faster for a still subject</item>
+        <item>100–400 in good daylight</item>
+        <item>One Shot · focus on the nearer eye</item>
+        <item>Daylight portraits</item>
+        <item>A wide aperture softens the background. Increase ISO or open the aperture if the shutter becomes too slow. Use a faster shutter for moving people; keep both eyes within the depth of field.</item>
+        <item>f/8–f/11</item>
+        <item>1/125 s or faster handheld; slower on a tripod</item>
+        <item>100–200 in good daylight</item>
+        <item>One Shot · choose a point within the scene</item>
+        <item>Daylight, mostly static scenes</item>
+        <item>A moderate aperture gives useful depth of field. Check foreground and distant detail. Use a tripod for slower exposures; foliage and water may still move. Very small apertures can reduce fine detail through diffraction.</item>
+        <item>Set by the camera; watch for a blinking value</item>
+        <item>1/500–1/2000 s</item>
+        <item>400–1600 as light requires</item>
+        <item>AI Servo · keep the AF point on the subject</item>
+        <item>Outdoor movement</item>
+        <item>Start with a fast shutter to freeze motion. Raise ISO if the lens cannot open far enough for the available light. Faster subjects may need a faster shutter; intentional panning uses a slower one. Continuous drive can help timing.</item>
+        <item>Set by the camera</item>
+        <item>Around 1/250 s for walking subjects</item>
+        <item>200–800 in daylight; raise as needed</item>
+        <item>One Shot for still scenes; AI Servo for movement</item>
+        <item>Daylight street photography</item>
+        <item>Prioritize a shutter fast enough for people and hand movement. Adjust ISO as the light changes. A stationary subject can permit a slower shutter. Check the histogram and highlights after the shot.</item>
+        <item>Night / tripod</item>
+        <item>f/5.6–f/8 as a starting point</item>
+        <item>1–15 s; adjust after a test exposure</item>
+        <item>100–400</item>
+        <item>One Shot on a bright detail, or manual focus</item>
+        <item>Stationary city/night scenes on a tripod</item>
+        <item>Use a stable tripod and the camera self-timer or a remote release. Check highlights and focus after a test shot. Long exposures blur moving objects. These settings are for static night scenes, not handheld photography or a general recipe for stars.</item>
+        <item>Close-up / product</item>
+        <item>1/125 s or faster handheld; slower for a still setup on a tripod</item>
+        <item>100–400 with adequate light</item>
+        <item>One Shot or careful manual focus</item>
+        <item>Static objects with controlled lighting</item>
+        <item>Depth of field becomes shallow at close distances. Keep the important detail in focus, add light where possible, and use a tripod for slower exposures. Respect your lens’s minimum focus distance.</item>
+        <item>Use your phone’s location for new camera captures. Save embeds the coordinates and an address if Android can look it up. Address lookup may use the internet. Turn this off before saving to leave the location out of the copy.</item>
+        <item>Record location, sun position and weather for new captures. Weather lookup sends rounded coordinates and the capture date to Open-Meteo over the internet. Weather is an hourly model estimate. Capture time comes from your phone. Save JPEG embeds the report in XMP metadata, including location. Compatible metadata tools can read it. Turn this off before saving to omit the report.</item>
+        <item>Applies to Save JPEG and gallery copies, including older photos you select. Filled fields replace existing attribution; blank fields keep it. Contact details will be readable by anyone with the saved JPEG. Unicode uses XMP/IPTC Core; ASCII name and copyright also use EXIF. RAW copies keep their original metadata.</item>
+    </string-array>
+    <string-array name="ui_translation">
+        <item>Capture</item>
+        <item>Gallery</item>
+        <item>Guide</item>
+        <item>Settings</item>
+        <item>Dashboard</item>
+        <item>Back</item>
+        <item>App language</item>
+        <item>Language</item>
+        <item>Language saved. Reopen the app to apply it.</item>
+        <item>Language changes restart the screen when disconnected. If the camera is connected, reopen the app to apply the change.</item>
+        <item>Choose what to include with your photographs.</item>
+        <item>Location</item>
+        <item>Add GPS coordinates and an address to JPEG copies saved to your phone.</item>
+        <item>Photography conditions</item>
+        <item>Record capture time, location, sun position and weather for new captures. Weather uses your internet connection.</item>
+        <item>Photographer &amp; copyright</item>
+        <item>Add your name, copyright notice and contact information to saved JPEGs.</item>
+        <item>GPS geotagging</item>
+        <item>Conditions report</item>
+        <item>Photographer information</item>
+        <item>On</item>
+        <item>Off</item>
+        <item>Connection diagnostics</item>
+        <item>Copy log</item>
+        <item>Diagnostics copied</item>
+        <item>Quick reference</item>
+        <item>Choose a category for practical EOS 5D starting points. Available light, subject movement and your lens determine the final exposure.</item>
+        <item>Guide only · Set these controls on your camera. Adjust exposure for the available light and your lens.</item>
+        <item>Portrait</item>
+        <item>Landscape</item>
+        <item>Action</item>
+        <item>Street</item>
+        <item>Night</item>
+        <item>Close-up</item>
+        <item>Mode</item>
+        <item>Aperture</item>
+        <item>Shutter target</item>
+        <item>ISO starting range</item>
+        <item>Focus</item>
+        <item>Use</item>
+        <item>Why these settings</item>
+        <item>Connect</item>
+        <item>Disconnect</item>
+        <item>Check card</item>
+        <item>Shutter</item>
+        <item>Latest capture</item>
+        <item>Card photo</item>
+        <item>Info</item>
+        <item>Full screen</item>
+        <item>Screen orientation</item>
+        <item>Auto</item>
+        <item>Save JPEG</item>
+        <item>Save RAW</item>
+        <item>JPEG saved</item>
+        <item>RAW saved</item>
+        <item>Saving…</item>
+        <item>Delete</item>
+        <item>Fit</item>
+        <item>RAW preview</item>
+        <item>EOS 5D photo receiver</item>
+        <item>EOS 5D connected</item>
+        <item>Camera connected</item>
+        <item>Connected</item>
+        <item>Disconnected</item>
+        <item>Camera disconnected</item>
+        <item>Camera unplugged</item>
+        <item>No supported EOS 5D detected</item>
+        <item>Shoot in PC Connect to receive your first JPEG.</item>
+        <item>Press the camera shutter</item>
+        <item>Tap for controls</item>
+        <item>Welcome to 5D Link</item>
+        <item>Connect your EOS 5D to review and save your photographs.</item>
+        <item>Open dashboard</item>
+        <item>Find a filename or folder</item>
+        <item>Load from camera</item>
+        <item>Refresh card</item>
+        <item>Select</item>
+        <item>Copy</item>
+        <item>Stop</item>
+        <item>Done</item>
+        <item>Cancel</item>
+        <item>Save</item>
+        <item>Photos</item>
+        <item>Photos copied</item>
+        <item>Turn on</item>
+        <item>Turn off</item>
+        <item>Photographer name</item>
+        <item>Copyright notice</item>
+        <item>Contact email</item>
+        <item>Contact phone</item>
+        <item>Contact website</item>
+        <item>Embed in saved JPEGs</item>
+        <item>Remove control characters</item>
+        <item>Enter at least one field or turn this option off</item>
+        <item>Photographer</item>
+        <item>Copyright</item>
+        <item>Next JPEG save</item>
+        <item>Last saved JPEG</item>
+        <item>Photographer information is off</item>
+        <item>Will embed these details</item>
+        <item>Photographer information embedded</item>
+        <item>No photographer information added</item>
+        <item>These details apply to JPEG copies saved to your phone. The original camera file keeps its metadata.</item>
+        <item>Shutter speed</item>
+        <item>Shooting mode</item>
+        <item>Focal length</item>
+        <item>Captured</item>
+        <item>Camera</item>
+        <item>Lens</item>
+        <item>Exposure compensation</item>
+        <item>JPEG file size</item>
+        <item>Embedded JPEG size</item>
+        <item>RAW file size</item>
+        <item>Address</item>
+        <item>Address unavailable</item>
+        <item>Looking up address…</item>
+        <item>Retry address lookup</item>
+        <item>Phone capture time</item>
+        <item>Capture location</item>
+        <item>Location accuracy</item>
+        <item>Sun elevation</item>
+        <item>Sun direction</item>
+        <item>Weather</item>
+        <item>Temperature</item>
+        <item>Humidity</item>
+        <item>Wind speed</item>
+        <item>Hourly weather estimate</item>
+        <item>Unavailable</item>
+        <item>Looking up capture conditions…</item>
+        <item>Histogram</item>
+        <item>RGB channels</item>
+        <item>Clipping indicators</item>
+        <item>Detailed metadata</item>
+        <item>Technical fields</item>
+        <item>Back to Info</item>
+        <item>Back to details</item>
+        <item>Embedded photographer information</item>
+        <item>Exposure and lighting</item>
+        <item>Focus and drive</item>
+        <item>Image and processing</item>
+        <item>Camera and lens</item>
+        <item>Release shutter?</item>
+        <item>This will trigger one shot on the EOS 5D and save it to the CF card.</item>
+        <item>Take photo</item>
+        <item>Delete from camera?</item>
+        <item>Delete file</item>
+        <item>Reconnect the camera to delete this file</item>
+        <item>Open this photo again from the camera gallery to delete it</item>
+        <item>Delete this file from the camera card</item>
+        <item>Full auto</item>
+        <item>P · Program AE</item>
+        <item>Tv · Shutter priority</item>
+        <item>Av · Aperture priority</item>
+        <item>M · Manual</item>
+        <item>B · Bulb</item>
+        <item>tab</item>
+        <item>selected</item>
+        <item>Clear sky</item>
+        <item>Mainly clear</item>
+        <item>Partly cloudy</item>
+        <item>Overcast</item>
+        <item>Fog</item>
+        <item>Light rain</item>
+        <item>Moderate rain</item>
+        <item>Heavy rain</item>
+        <item>Automatic</item>
+        <item>Portrait orientation</item>
+        <item>Landscape orientation</item>
+        <item>Rime fog</item>
+        <item>Light drizzle</item>
+        <item>Moderate drizzle</item>
+        <item>Dense drizzle</item>
+        <item>Light freezing drizzle</item>
+        <item>Dense freezing drizzle</item>
+        <item>Light freezing rain</item>
+        <item>Heavy freezing rain</item>
+        <item>Light snow</item>
+        <item>Moderate snow</item>
+        <item>Heavy snow</item>
+        <item>Snow grains</item>
+        <item>Slight rain showers</item>
+        <item>Moderate rain showers</item>
+        <item>Violent rain showers</item>
+        <item>Slight snow showers</item>
+        <item>Heavy snow showers</item>
+        <item>Thunderstorm</item>
+        <item>Thunderstorm with slight hail</item>
+        <item>Thunderstorm with heavy hail</item>
+        <item>Image and color</item>
+        <item>Retry weather</item>
+        <item>no fresh capture location</item>
+        <item>check internet connection</item>
+        <item>Weather estimates by</item>
+        <item>Freezing drizzle</item>
+        <item>Freezing rain</item>
+        <item>Light snow showers</item>
+        <item>Permanently delete this JPEG file from the CF card?</item>
+        <item>Permanently delete this RAW (CR2) file from the CF card?</item>
+        <item>Only this file will be deleted. Any saved copy on your phone stays there.</item>
+        <item>Delete JPEG</item>
+        <item>Delete RAW (CR2)</item>
+        <item>Could not save photo</item>
+        <item>Saved to Pictures/5D Link</item>
+        <item>Photo saved</item>
+        <item>Photo saved with location</item>
+        <item>Photo saved without location</item>
+        <item>Photo saved with conditions</item>
+        <item>Photo saved with conditions · weather unavailable</item>
+        <item>RAW preview saved as JPEG</item>
+        <item>RAW saved to Download/5D Link</item>
+        <item>Camera disconnected before the RAW could be saved</item>
+        <item>f/2–f/4, if your lens supports it</item>
+        <item>1/125 s or faster for a still subject</item>
+        <item>100–400 in good daylight</item>
+        <item>One Shot · focus on the nearer eye</item>
+        <item>Daylight portraits</item>
+        <item>A wide aperture softens the background. Increase ISO or open the aperture if the shutter becomes too slow. Use a faster shutter for moving people; keep both eyes within the depth of field.</item>
+        <item>f/8–f/11</item>
+        <item>1/125 s or faster handheld; slower on a tripod</item>
+        <item>100–200 in good daylight</item>
+        <item>One Shot · choose a point within the scene</item>
+        <item>Daylight, mostly static scenes</item>
+        <item>A moderate aperture gives useful depth of field. Check foreground and distant detail. Use a tripod for slower exposures; foliage and water may still move. Very small apertures can reduce fine detail through diffraction.</item>
+        <item>Set by the camera; watch for a blinking value</item>
+        <item>1/500–1/2000 s</item>
+        <item>400–1600 as light requires</item>
+        <item>AI Servo · keep the AF point on the subject</item>
+        <item>Outdoor movement</item>
+        <item>Start with a fast shutter to freeze motion. Raise ISO if the lens cannot open far enough for the available light. Faster subjects may need a faster shutter; intentional panning uses a slower one. Continuous drive can help timing.</item>
+        <item>Set by the camera</item>
+        <item>Around 1/250 s for walking subjects</item>
+        <item>200–800 in daylight; raise as needed</item>
+        <item>One Shot for still scenes; AI Servo for movement</item>
+        <item>Daylight street photography</item>
+        <item>Prioritize a shutter fast enough for people and hand movement. Adjust ISO as the light changes. A stationary subject can permit a slower shutter. Check the histogram and highlights after the shot.</item>
+        <item>Night / tripod</item>
+        <item>f/5.6–f/8 as a starting point</item>
+        <item>1–15 s; adjust after a test exposure</item>
+        <item>100–400</item>
+        <item>One Shot on a bright detail, or manual focus</item>
+        <item>Stationary city/night scenes on a tripod</item>
+        <item>Use a stable tripod and the camera self-timer or a remote release. Check highlights and focus after a test shot. Long exposures blur moving objects. These settings are for static night scenes, not handheld photography or a general recipe for stars.</item>
+        <item>Close-up / product</item>
+        <item>1/125 s or faster handheld; slower for a still setup on a tripod</item>
+        <item>100–400 with adequate light</item>
+        <item>One Shot or careful manual focus</item>
+        <item>Static objects with controlled lighting</item>
+        <item>Depth of field becomes shallow at close distances. Keep the important detail in focus, add light where possible, and use a tripod for slower exposures. Respect your lens’s minimum focus distance.</item>
+        <item>Use your phone’s location for new camera captures. Save embeds the coordinates and an address if Android can look it up. Address lookup may use the internet. Turn this off before saving to leave the location out of the copy.</item>
+        <item>Record location, sun position and weather for new captures. Weather lookup sends rounded coordinates and the capture date to Open-Meteo over the internet. Weather is an hourly model estimate. Capture time comes from your phone. Save JPEG embeds the report in XMP metadata, including location. Compatible metadata tools can read it. Turn this off before saving to omit the report.</item>
+        <item>Applies to Save JPEG and gallery copies, including older photos you select. Filled fields replace existing attribution; blank fields keep it. Contact details will be readable by anyone with the saved JPEG. Unicode uses XMP/IPTC Core; ASCII name and copyright also use EXIF. RAW copies keep their original metadata.</item>
+    </string-array>
+</resources>

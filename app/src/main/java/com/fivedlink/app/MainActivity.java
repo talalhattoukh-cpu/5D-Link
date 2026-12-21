@@ -156,6 +156,7 @@ public final class MainActivity extends Activity {
     private ScrollView settingsPage;
     private QuickReferenceView guidePage;
     private String selectedTab = "Capture";
+    private Button languageButton;
     private Button conditionsButton;
     private Button photographerButton;
     private volatile PhotographerProfile photographerProfile;
@@ -357,6 +358,9 @@ public final class MainActivity extends Activity {
     };
 
     @Override
+    protected void attachBaseContext(android.content.Context context) { super.attachBaseContext(AppLanguage.wrap(context)); }
+
+    @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         usb = getSystemService(UsbManager.class);
@@ -499,7 +503,8 @@ public final class MainActivity extends Activity {
         copyLayout.gravity = Gravity.END;
         copyLayout.topMargin = dp(8);
         logPanel.addView(copy, copyLayout);
-        logView = label("", 12, WHITE);
+        logView = new TextView(this);
+        UiStyle.text(logView, SMALL_TEXT, WHITE, false);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setMovementMethod(new ScrollingMovementMethod());
         logView.setOnTouchListener((view, event) -> {
@@ -568,7 +573,6 @@ public final class MainActivity extends Activity {
         cameraGallery.setBackgroundColor(BLACK);
         cameraGallery.setVisibility(View.GONE);
         root.addView(cameraGallery, new FrameLayout.LayoutParams(-1, -1));
-        addSection(reviewColumn, diagnosticsCard);
         layoutDashboard(getResources().getConfiguration());
 
         fullscreen = new FrameLayout(this);
@@ -678,6 +682,13 @@ public final class MainActivity extends Activity {
         LinearLayout settings = column();
         settings.setPadding(dp(PAGE_INSET), dp(SECTION_GAP), dp(PAGE_INSET), dp(SECTION_GAP));
         settings.addView(heading("Settings", TITLE_TEXT));
+        LinearLayout language = card();
+        language.addView(heading("App language", SUBTITLE_TEXT));
+        addSection(language, label("English · Русский · العربية", BODY_TEXT, MUTED));
+        languageButton = button("Language · " + AppLanguage.NAMES[java.util.Arrays.asList(AppLanguage.CODES).indexOf(AppLanguage.selected(this))], v -> showLanguageSettings());
+        addSection(language, languageButton);
+        addSection(language, label("Language changes restart the screen when disconnected. If the camera is connected, reopen the app to apply the change.", SMALL_TEXT, MUTED));
+        addSection(settings, language);
         addSection(settings, label("Choose what to include with your photographs.", BODY_TEXT, MUTED));
         LinearLayout location = card();
         location.addView(heading("Location", SUBTITLE_TEXT));
@@ -697,6 +708,7 @@ public final class MainActivity extends Activity {
         photographerButton = button("", v -> showPhotographerSettings());
         addSection(author, photographerButton);
         addSection(settings, author);
+        addSection(settings, diagnosticsCard);
         settingsPage.addView(settings);
         settingsPage.setVisibility(View.GONE);
         root.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
@@ -726,6 +738,7 @@ public final class MainActivity extends Activity {
                 else if (tab.equals("Gallery")) showGallery();
                 else showUtilityPage(tab);
             });
+            action.setTag(tab);
             action.setMinimumWidth(0);
             action.setMinWidth(0);
             action.setMaxLines(1);
@@ -755,11 +768,11 @@ public final class MainActivity extends Activity {
         settingsPage.setVisibility(selected.equals("Settings") ? View.VISIBLE : View.GONE);
         guidePage.setVisibility(selected.equals("Guide") ? View.VISIBLE : View.GONE);
         for (Button button : navigationButtons) {
-            boolean active = button.getText().toString().equals(selected);
+            boolean active = selected.equals(button.getTag());
             button.setSelected(active);
             button.setTextColor(active ? RED : MUTED);
             button.setCompoundDrawableTintList(ColorStateList.valueOf(active ? RED : MUTED));
-            button.setContentDescription(button.getText() + " tab" + (active ? ", selected" : ""));
+            button.setContentDescription(button.getText() + " " + AppText.ui(this,"tab") + (active ? ", " + AppText.ui(this,"selected") : ""));
         }
     }
 
@@ -774,10 +787,24 @@ public final class MainActivity extends Activity {
         restoreSystemBars();
     }
 
+    private void showLanguageSettings() {
+        int selected = java.util.Arrays.asList(AppLanguage.CODES).indexOf(AppLanguage.selected(this));
+        new InterfaceDialog(this).setTitle("App language")
+                .setSingleChoiceItems(AppLanguage.NAMES, selected, (dialog, choice) -> {
+                    String code = AppLanguage.CODES[choice];
+                    if (code.equals(AppLanguage.selected(this))) { dialog.dismiss(); return; }
+                    AppLanguage.save(this, code);
+                    languageButton.setText("Language · " + AppLanguage.NAMES[choice]);
+                    dialog.dismiss();
+                    if (selectedDevice == null && permissionRequest == null && savingPhoto == null && batchCopy.get() == null) recreate();
+                    else Toast.makeText(this, AppText.ui(this,"Language saved. Reopen the app to apply it."), Toast.LENGTH_LONG).show();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
     private void chooseOrientation() {
-        new AlertDialog.Builder(this)
+        new InterfaceDialog(this)
                 .setTitle("Screen orientation")
-                .setSingleChoiceItems(ORIENTATION_LABELS, orientationChoice, (dialog, choice) -> {
+                .setSingleChoiceItems(new String[]{"Automatic", "Portrait orientation", "Landscape orientation"}, orientationChoice, (dialog, choice) -> {
                     orientationChoice = choice;
                     getPreferences(MODE_PRIVATE).edit().putInt(ORIENTATION, choice).apply();
                     dialog.dismiss();
@@ -788,7 +815,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showGeotaggingSettings() {
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+        AlertDialog.Builder dialog = new InterfaceDialog(this)
                 .setTitle("GPS geotagging")
                 .setMessage("Use your phone’s location for new camera captures. Save embeds the coordinates "
                         + "and an address if Android can look it up. Address lookup may use the internet. "
@@ -816,14 +843,14 @@ public final class MainActivity extends Activity {
             if (captureLocation.hasPermission()) {
                 setConditionsEnabled(true);
             } else {
-                Toast.makeText(this, "Location permission was not granted", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppText.ui(this, "Location permission was not granted"), Toast.LENGTH_SHORT).show();
             }
         }
         if (request == LOCATION_PERMISSION) {
             if (captureLocation.hasPermission()) {
                 setGeotaggingEnabled(true);
             } else {
-                Toast.makeText(this, "Location permission was not granted", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppText.ui(this, "Location permission was not granted"), Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -844,7 +871,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showConditionsSettings() {
-        AlertDialog.Builder settings = new AlertDialog.Builder(this)
+        AlertDialog.Builder settings = new InterfaceDialog(this)
                 .setTitle("Photography conditions")
                 .setMessage("Record location, sun position and weather for new captures. "
                         + "Weather lookup sends rounded coordinates and the capture date to Open-Meteo over the internet. "
@@ -895,7 +922,7 @@ public final class MainActivity extends Activity {
         LinearLayout content = column();
         content.setPadding(dp(20), dp(8), dp(20), dp(16));
         Switch enabled = new Switch(this);
-        enabled.setText("Embed in saved JPEGs");
+        enabled.setText(AppText.ui(this,"Embed in saved JPEGs"));
         UiStyle.text(enabled, BODY_TEXT, WHITE, false);
         enabled.setChecked(photographerProfile != null);
         enabled.setMinHeight(dp(48));
@@ -926,7 +953,7 @@ public final class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Photographer & copyright")
+        AlertDialog dialog = new InterfaceDialog(this).setTitle("Photographer & copyright")
                 .setView(scroll).setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String[] entered = new String[fields.length];
@@ -934,14 +961,14 @@ public final class MainActivity extends Activity {
                 entered[i] = fields[i].getText().toString().trim();
                 for (int j = 0; j < entered[i].length(); j++) {
                     if (Character.isISOControl(entered[i].charAt(j))) {
-                        fields[i].setError("Remove control characters");
+                        fields[i].setError(AppText.ui(this,"Remove control characters"));
                         return;
                     }
                 }
             }
             PhotographerProfile profile = new PhotographerProfile(entered[0], entered[1], entered[2], entered[3], entered[4]);
             if (enabled.isChecked() && profile.isEmpty()) {
-                fields[0].setError("Enter at least one field or turn this option off");
+                fields[0].setError(AppText.ui(this,"Enter at least one field or turn this option off"));
                 return;
             }
             android.content.SharedPreferences.Editor prefs = getPreferences(MODE_PRIVATE).edit();
@@ -1076,13 +1103,8 @@ public final class MainActivity extends Activity {
                 ? new LinearLayout.LayoutParams(0, -2, 2) : new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams reviewLayout = wide
                 ? new LinearLayout.LayoutParams(0, -2, 3) : new LinearLayout.LayoutParams(-1, -2);
-        reviewLayout.leftMargin = wide ? dp(14) : 0;
+        reviewLayout.setMarginStart(wide ? dp(14) : 0);
         reviewColumn.setLayoutParams(reviewLayout);
-        LinearLayout diagnosticsColumn = wide ? connectionColumn : reviewColumn;
-        if (diagnosticsCard.getParent() != diagnosticsColumn) {
-            ((ViewGroup) diagnosticsCard.getParent()).removeView(diagnosticsCard);
-            addSection(diagnosticsColumn, diagnosticsCard);
-        }
         int imageHeight = wide ? Math.max(165, configuration.screenHeightDp - 205)
                 : Math.min(310, Math.max(160, configuration.screenWidthDp * 2 / 3));
         dashboardPhoto.getLayoutParams().height = dp(imageHeight);
@@ -1123,11 +1145,11 @@ public final class MainActivity extends Activity {
 
     private void confirmRemoteShutter() {
         if (!canRequestRemoteShutter()) {
-            Toast.makeText(this, "Wait for the current camera operation to finish", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppText.ui(this, "Wait for the current camera operation to finish"), Toast.LENGTH_SHORT).show();
             return;
         }
         int ticket = generation;
-        new AlertDialog.Builder(this)
+        new InterfaceDialog(this)
                 .setTitle("Release shutter?")
                 .setMessage("This will trigger one shot on the EOS 5D and save it to the CF card.")
                 .setNegativeButton("Cancel", null)
@@ -1149,7 +1171,7 @@ public final class MainActivity extends Activity {
         reviewButton.setEnabled(true);
         updateStatus(message);
         if (fullscreen.isShown()) {
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppText.ui(this, message), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1440,7 +1462,7 @@ public final class MainActivity extends Activity {
                             updateStatus(message);
                             monitorStatus.setText(message);
                             if (fullscreen.getVisibility() == View.VISIBLE) {
-                                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                                Toast.makeText(this, AppText.ui(this, message), Toast.LENGTH_LONG).show();
                             }
                         });
                     } else {
@@ -1787,7 +1809,7 @@ public final class MainActivity extends Activity {
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), COPY_PHOTO_FOLDER);
             } catch (ActivityNotFoundException e) {
                 pendingCopyPaths = Collections.emptyList();
-                Toast.makeText(this, "No folder picker is available", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppText.ui(this, "No folder picker is available"), Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -1865,7 +1887,7 @@ public final class MainActivity extends Activity {
                 if (batchCopy.compareAndSet(batch, null)) {
                     cameraGallery.finishCopy(message);
                     log(message);
-                    Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, AppText.ui(this, message), Toast.LENGTH_SHORT).show();
                 }
             });
         } else {
@@ -1988,7 +2010,7 @@ public final class MainActivity extends Activity {
         updateHistoryControls();
         if (error != null) {
             log(error);
-            Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppText.ui(this, error), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2011,7 +2033,7 @@ public final class MainActivity extends Activity {
         PreviewPhoto photo = displayedPhoto;
         int ticket = generation;
         String format = CaptureRecovery.isRaw(path) ? "RAW (CR2)" : "JPEG";
-        new AlertDialog.Builder(this)
+        new InterfaceDialog(this)
                 .setTitle("Delete from camera?")
                 .setMessage("Permanently delete this " + format + " file from the CF card?\n\n" + path
                         + "\n\nOnly this file will be deleted. Any saved copy on your phone stays there.")
@@ -2079,7 +2101,7 @@ public final class MainActivity extends Activity {
         updateRecentGallery();
         finishGalleryRequest(null);
         log("Deleted camera file from card: " + path);
-        Toast.makeText(this, "File deleted from CF card", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, AppText.ui(this, "File deleted from CF card"), Toast.LENGTH_SHORT).show();
         if (deletedDisplayedPhoto) {
             cardReviewPath = null;
         }
@@ -2442,7 +2464,7 @@ public final class MainActivity extends Activity {
                     discardPhoto(photo);
                     if (!destroyed && !superseded && validReview) {
                         updateHistoryControls();
-                        Toast.makeText(this, "Could not open recent photo", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, AppText.ui(this, "Could not open recent photo"), Toast.LENGTH_SHORT).show();
                     } else if (!destroyed) {
                         updateHistoryControls();
                     }
@@ -2663,7 +2685,7 @@ public final class MainActivity extends Activity {
         if (!destroyed) {
             updateSaveButton();
             if (message != null) {
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppText.ui(this, message), Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -2738,7 +2760,7 @@ public final class MainActivity extends Activity {
         updateStatus(message);
         if (fullscreen.getVisibility() == View.VISIBLE) {
             if (hasPhoto) {
-                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppText.ui(this, message), Toast.LENGTH_SHORT).show();
             } else {
                 showDashboard();
             }
@@ -2752,7 +2774,7 @@ public final class MainActivity extends Activity {
         if (disconnectedBatch != null) {
             disconnectedBatch.stopping = true;
             if (!destroyed) {
-                Toast.makeText(this, "Copy interrupted · completed copies stay on your phone", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, AppText.ui(this, "Copy interrupted · completed copies stay on your phone"), Toast.LENGTH_SHORT).show();
             }
         }
         rawSaveRequest.set(null);
@@ -2838,13 +2860,14 @@ public final class MainActivity extends Activity {
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
         clipboard.setPrimaryClip(ClipData.newPlainText("5D Link diagnostics", diagnostics.toString()));
         if (Build.VERSION.SDK_INT < 33) {
-            Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, AppText.ui(this, "Diagnostics copied"), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void toggleDiagnostics() {
         boolean expand = diagnosticsBody.getVisibility() != View.VISIBLE;
         diagnosticsBody.setVisibility(expand ? View.VISIBLE : View.GONE);
+        if (expand) settingsPage.post(() -> settingsPage.smoothScrollTo(0, diagnosticsCard.getTop()));
         diagnosticsButton.setText(expand ? "Connection diagnostics  ⌃" : "Connection diagnostics  ⌄");
     }
 
@@ -2947,7 +2970,7 @@ public final class MainActivity extends Activity {
         if (photo.histogram != null) {
             addHistogramControls(body, photo);
         }
-        AlertDialog.Builder info = new AlertDialog.Builder(this)
+        AlertDialog.Builder info = new InterfaceDialog(this)
                 .setTitle(photo.name)
                 .setView(scroll)
                 .setPositiveButton("Done", null);
@@ -3022,7 +3045,7 @@ public final class MainActivity extends Activity {
         }
         TextView source = label("", SMALL_TEXT, MUTED);
         source.setText(android.text.Html.fromHtml(
-                "Weather estimates by <a href=\"https://open-meteo.com/\">Open-Meteo</a> · CC BY 4.0",
+                AppText.ui(this,"Weather estimates by") + " <a href=\"https://open-meteo.com/\">Open-Meteo</a> · CC BY 4.0",
                 android.text.Html.FROM_HTML_MODE_LEGACY));
         source.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         source.setLinkTextColor(RED);
@@ -3111,7 +3134,7 @@ public final class MainActivity extends Activity {
         if (organized.isEmpty()) {
             details.addView(label("This JPEG only contains technical fields.", 14, MUTED));
         }
-        new AlertDialog.Builder(this)
+        new InterfaceDialog(this)
                 .setTitle("Detailed metadata")
                 .setView(scroll)
                 .setNegativeButton("Back to Info", (dialog, which) -> showPhotoInfo(photo))
@@ -3132,7 +3155,7 @@ public final class MainActivity extends Activity {
             entries.setPadding(0, dp(6), 0, dp(6));
             details.addView(entries);
         }
-        new AlertDialog.Builder(this)
+        new InterfaceDialog(this)
                 .setTitle("Technical fields")
                 .setView(scroll)
                 .setNegativeButton("Back to details", (dialog, which) -> showDetailedMetadata(photo))
@@ -3155,7 +3178,9 @@ public final class MainActivity extends Activity {
         TextView key = label(name, 13, MUTED);
         key.setPadding(0, 0, dp(8), 0);
         row.addView(key, new LinearLayout.LayoutParams(0, -2, 2));
-        TextView value = label(text, 14, WHITE);
+        TextView value = new TextView(this);
+        UiStyle.text(value, BODY_TEXT, WHITE, false);
+        value.setText(name.equals("Weather") || name.equals("Next JPEG save") || name.equals("Last saved JPEG") ? AppText.ui(this,text) : text);
         row.addView(value, new LinearLayout.LayoutParams(0, -2, 3));
         parent.addView(row);
         return value;
@@ -3170,13 +3195,13 @@ public final class MainActivity extends Activity {
         size.topMargin = dp(6);
         body.addView(plot, size);
         Switch rgb = new Switch(this);
-        rgb.setText("RGB channels");
+        rgb.setText(AppText.ui(this,"RGB channels"));
         rgb.setMinHeight(dp(BUTTON_HEIGHT));
         UiStyle.text(rgb, BODY_TEXT, WHITE, false);
         rgb.setOnCheckedChangeListener((view, enabled) -> plot.showRgb(enabled));
         body.addView(rgb);
         Switch clipping = new Switch(this);
-        clipping.setText("Clipping indicators");
+        clipping.setText(AppText.ui(this,"Clipping indicators"));
         clipping.setMinHeight(dp(BUTTON_HEIGHT));
         UiStyle.text(clipping, BODY_TEXT, WHITE, false);
         body.addView(clipping);
@@ -3302,7 +3327,7 @@ public final class MainActivity extends Activity {
     }
 
     private TextView label(String text, int size, int color) {
-        TextView view = new TextView(this);
+        TextView view = new InterfaceTextView(this);
         view.setText(text);
         UiStyle.text(view, size == 13 ? BODY_TEXT : size, color, false);
         return view;
