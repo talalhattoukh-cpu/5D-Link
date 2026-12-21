@@ -151,6 +151,11 @@ public final class MainActivity extends Activity {
     private boolean geotaggingEnabled;
     private volatile boolean conditionsEnabled;
     private CaptureWeather captureWeather;
+    private LinearLayout bottomNavigation;
+    private final List<Button> navigationButtons = new ArrayList<>();
+    private ScrollView settingsPage;
+    private QuickReferenceView guidePage;
+    private String selectedTab = "Capture";
     private Button conditionsButton;
     private Button photographerButton;
     private volatile PhotographerProfile photographerProfile;
@@ -465,14 +470,12 @@ public final class MainActivity extends Activity {
         disconnectButton.setVisibility(View.GONE);
         reviewButton = button("Check card", v -> requestReview(ReviewAction.CHECK_CARD));
         reviewButton.setVisibility(View.GONE);
-        Button galleryShortcut = button("Gallery", v -> showGallery());
         monitorButton = button("Full screen", v -> openDashboardPhoto());
         decorateButton(monitorButton, R.drawable.ic_expand);
         monitorButton.setVisibility(View.GONE);
         addAction(actions, connectButton);
         addAction(actions, disconnectButton);
         addAction(actions, reviewButton);
-        addAction(actions, galleryShortcut);
         addSection(connectionColumn, actions);
         remoteShutterButton = button("Shutter", v -> confirmRemoteShutter());
         remoteShutterButton.setMinimumHeight(dp(REVIEW_HEIGHT));
@@ -482,15 +485,6 @@ public final class MainActivity extends Activity {
         reviewIcon(remoteShutterButton, R.drawable.ic_shutter_release, WHITE);
         remoteShutterButton.setVisibility(View.GONE);
         addSection(connectionColumn, remoteShutterButton);
-        geotaggingButton = button("", v -> showGeotaggingSettings());
-        addSection(connectionColumn, geotaggingButton);
-        conditionsButton = button("", v -> showConditionsSettings());
-        addSection(connectionColumn, conditionsButton);
-        updateConditionsButton();
-        photographerButton = button("", v -> showPhotographerSettings());
-        updatePhotographerButton();
-        addSection(connectionColumn, photographerButton);
-
         diagnosticsCard = card();
         diagnosticsButton = button("Connection diagnostics  ⌄", v -> toggleDiagnostics());
         diagnosticsButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
@@ -674,7 +668,110 @@ public final class MainActivity extends Activity {
             return insets;
         });
         setMonitorControlsVisible(false);
+        buildMainNavigation();
         setContentView(root);
+    }
+
+    private void buildMainNavigation() {
+        settingsPage = new ScrollView(this);
+        settingsPage.setFillViewport(true);
+        LinearLayout settings = column();
+        settings.setPadding(dp(PAGE_INSET), dp(SECTION_GAP), dp(PAGE_INSET), dp(SECTION_GAP));
+        settings.addView(heading("Settings", TITLE_TEXT));
+        addSection(settings, label("Choose what to include with your photographs.", BODY_TEXT, MUTED));
+        LinearLayout location = card();
+        location.addView(heading("Location", SUBTITLE_TEXT));
+        addSection(location, label("Add GPS coordinates and an address to JPEG copies saved to your phone.", BODY_TEXT, MUTED));
+        geotaggingButton = button("", v -> showGeotaggingSettings());
+        addSection(location, geotaggingButton);
+        addSection(settings, location);
+        LinearLayout conditions = card();
+        conditions.addView(heading("Photography conditions", SUBTITLE_TEXT));
+        addSection(conditions, label("Record capture time, location, sun position and weather for new captures. Weather uses your internet connection.", BODY_TEXT, MUTED));
+        conditionsButton = button("", v -> showConditionsSettings());
+        addSection(conditions, conditionsButton);
+        addSection(settings, conditions);
+        LinearLayout author = card();
+        author.addView(heading("Photographer & copyright", SUBTITLE_TEXT));
+        addSection(author, label("Add your name, copyright notice and contact information to saved JPEGs.", BODY_TEXT, MUTED));
+        photographerButton = button("", v -> showPhotographerSettings());
+        addSection(author, photographerButton);
+        addSection(settings, author);
+        settingsPage.addView(settings);
+        settingsPage.setVisibility(View.GONE);
+        root.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
+        updateGeotaggingButton();
+        updateConditionsButton();
+        updatePhotographerButton();
+
+        guidePage = new QuickReferenceView(this);
+        guidePage.setVisibility(View.GONE);
+        root.addView(guidePage, new FrameLayout.LayoutParams(-1, -1));
+        bottomNavigation = new LinearLayout(this);
+        bottomNavigation.setOrientation(LinearLayout.VERTICAL);
+        bottomNavigation.setBackgroundColor(BLACK);
+        View line = new View(this);
+        line.setBackgroundColor(BORDER);
+        bottomNavigation.addView(line, new LinearLayout.LayoutParams(-1, dp(1)));
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(dp(SPACE_SMALL), dp(SPACE_SMALL), dp(SPACE_SMALL), dp(SPACE_SMALL));
+        bottomNavigation.addView(tabs, new LinearLayout.LayoutParams(-1, -2));
+        String[] names = {"Capture", "Gallery", "Guide", "Settings"};
+        int[] icons = {R.drawable.ic_camera, R.drawable.ic_nav_gallery, R.drawable.ic_nav_guide, R.drawable.ic_nav_settings};
+        int height = Math.max(56, Math.round(44 + 12 * getResources().getConfiguration().fontScale));
+        for (int i = 0; i < names.length; i++) {
+            String tab = names[i];
+            Button action = button(tab, v -> {
+                if (tab.equals("Capture")) showDashboard();
+                else if (tab.equals("Gallery")) showGallery();
+                else showUtilityPage(tab);
+            });
+            action.setMinimumWidth(0);
+            action.setMinWidth(0);
+            action.setMaxLines(1);
+            action.setTextSize(SMALL_TEXT);
+            action.setPadding(dp(SPACE_SMALL), dp(SPACE_SMALL), dp(SPACE_SMALL), dp(SPACE_SMALL));
+            action.setCompoundDrawablePadding(dp(SPACE_SMALL));
+            action.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28ffffff), null, null));
+            reviewIcon(action, icons[i], MUTED);
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(height), 1);
+            cell.setMarginStart(dp(SPACE_SMALL));
+            cell.setMarginEnd(dp(SPACE_SMALL));
+            tabs.addView(action, cell);
+            navigationButtons.add(action);
+        }
+        root.addView(bottomNavigation, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        for (View page : new View[]{dashboard, cameraGallery, settingsPage, guidePage}) {
+            FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) page.getLayoutParams();
+            layout.bottomMargin = dp(height + SPACE + 1);
+            page.setLayoutParams(layout);
+        }
+        updateNavigation("Capture");
+    }
+
+    private void updateNavigation(String selected) {
+        selectedTab = selected;
+        bottomNavigation.setVisibility(View.VISIBLE);
+        settingsPage.setVisibility(selected.equals("Settings") ? View.VISIBLE : View.GONE);
+        guidePage.setVisibility(selected.equals("Guide") ? View.VISIBLE : View.GONE);
+        for (Button button : navigationButtons) {
+            boolean active = button.getText().toString().equals(selected);
+            button.setSelected(active);
+            button.setTextColor(active ? RED : MUTED);
+            button.setCompoundDrawableTintList(ColorStateList.valueOf(active ? RED : MUTED));
+            button.setContentDescription(button.getText() + " tab" + (active ? ", selected" : ""));
+        }
+    }
+
+    private void showUtilityPage(String tab) {
+        cancelPhotoOpen();
+        gridOpen = false;
+        cameraGallery.pauseThumbnails();
+        fullscreen.setVisibility(View.GONE);
+        dashboard.setVisibility(View.GONE);
+        cameraGallery.setVisibility(View.GONE);
+        updateNavigation(tab);
+        restoreSystemBars();
     }
 
     private void chooseOrientation() {
@@ -1533,6 +1630,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showGallery() {
+        updateNavigation("Gallery");
         cancelPhotoOpen();
         gridOpen = true;
         fullscreen.setVisibility(View.GONE);
@@ -1544,6 +1642,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showDashboard() {
+        updateNavigation("Capture");
         cancelPhotoOpen();
         gridOpen = false;
         cardReviewPath = null;
@@ -2152,6 +2251,7 @@ public final class MainActivity extends Activity {
     private void addRecentPhoto(PreviewPhoto photo, DecodedPreview decoded, PreviewDestination destination) {
         boolean fromGallery = destination == PreviewDestination.GALLERY;
         boolean openViewer = fromGallery || (destination == PreviewDestination.VIEWER
+                && (selectedTab.equals("Capture"))
                 && cardReviewPath == null && !cardOpenRequested && !gridOpen
                 && refreshProgress.getVisibility() != View.VISIBLE);
         photo.downloadedFromGallery = fromGallery;
@@ -3116,6 +3216,9 @@ public final class MainActivity extends Activity {
     }
 
     private void showFullscreen() {
+        bottomNavigation.setVisibility(View.GONE);
+        settingsPage.setVisibility(View.GONE);
+        guidePage.setVisibility(View.GONE);
         gridOpen = false;
         cameraGallery.pauseThumbnails();
         cameraGallery.setVisibility(View.GONE);
@@ -3154,7 +3257,7 @@ public final class MainActivity extends Activity {
         if (gridOpen && cameraGallery.endSelection()) {
             return;
         }
-        if (fullscreen.getVisibility() == View.VISIBLE || cameraGallery.getVisibility() == View.VISIBLE) {
+        if (fullscreen.getVisibility() == View.VISIBLE || !selectedTab.equals("Capture")) {
             showDashboard();
         } else {
             super.onBackPressed();
