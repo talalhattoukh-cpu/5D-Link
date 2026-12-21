@@ -13,6 +13,9 @@ final class CameraSession implements AutoCloseable {
     private final Consumer<String> log;
     private final UsbDeviceConnection connection;
     private long handle;
+    private Consumer<Boolean> activity;
+    void setActivityListener(Consumer<Boolean> listener) { activity=listener; }
+    private void activity(boolean active) { if(activity!=null) activity.accept(active); }
 
     CameraSession(UsbDeviceConnection connection, int productId, String nativeDir, String filesDir,
                   Consumer<String> log) throws IOException {
@@ -47,41 +50,44 @@ final class CameraSession implements AutoCloseable {
     }
 
     long[] telemetry(boolean legacyCanon) {
-        return telemetryNative(handle, legacyCanon);
+        activity(true);try { return telemetryNative(handle, legacyCanon); } finally { activity(false); }
     }
 
     String[] scan() throws IOException {
-        return scanNative(handle, false);
+        activity(true);try { return scanNative(handle, false); } finally { activity(false); }
     }
 
     String[] scanCaptures() throws IOException {
-        return scanNative(handle, true);
+        activity(true);try { return scanNative(handle, true); } finally { activity(false); }
     }
 
     /** An image path, an empty string for an unresolved capture, or null when idle. */
     String waitForPhotoEvent(int timeoutMs) throws IOException {
-        return waitNative(handle, timeoutMs);
+        String path=waitNative(handle, timeoutMs);
+        if(path!=null) { activity(true);activity(false); }
+        return path;
     }
 
     /** One still written to the camera card, with an empty path if the driver cannot name it. */
     String captureToCard() throws IOException {
-        return captureToCardNative(handle);
+        activity(true);try { return captureToCardNative(handle); } finally { activity(false); }
     }
 
     void download(String cameraPath, File destination) throws IOException {
-        downloadNative(handle, cameraPath, destination.getAbsolutePath(), false);
+        activity(true);try { downloadNative(handle, cameraPath, destination.getAbsolutePath(), false); } finally { activity(false); }
     }
 
     void downloadJpegThumbnail(String cameraPath, File destination) throws IOException {
-        downloadNative(handle, cameraPath, destination.getAbsolutePath(), true);
+        activity(true);try { downloadNative(handle, cameraPath, destination.getAbsolutePath(), true); } finally { activity(false); }
     }
 
     void deleteCameraFile(String cameraPath) throws IOException {
-        deleteCameraFileNative(handle, cameraPath);
+        activity(true);try { deleteCameraFileNative(handle, cameraPath); } finally { activity(false); }
     }
 
     @Override
     public void close() {
+        activity(true);
         try {
             if (handle != 0) {
                 closeNative(handle);
@@ -89,6 +95,7 @@ final class CameraSession implements AutoCloseable {
             }
         } finally {
             connection.close();
+            activity(false);
         }
     }
 

@@ -32,6 +32,7 @@ import java.util.function.Function;
 
 final class CameraGalleryView extends LinearLayout {
     private final TextView status;
+    private final ConnectionPulse connectionPulse;
     private final EditText search;
     private final GridView grid;
     private final Button refreshButton;
@@ -47,6 +48,7 @@ final class CameraGalleryView extends LinearLayout {
     private String busyMessage;
     private Button selectButton;
     private Button copyButton;
+    private Button deleteButton;
     private Button stopButton;
     private LinearLayout selectionActions;
     private boolean selecting;
@@ -80,7 +82,12 @@ final class CameraGalleryView extends LinearLayout {
         status = text("", BODY_TEXT, MUTED);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setPadding(0, dp(SPACE), 0, dp(SPACE));
-        addView(status);
+        LinearLayout statusRow = new LinearLayout(context);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.addView(status, new LayoutParams(0, -2, 1));
+        connectionPulse = new ConnectionPulse(context);
+        statusRow.addView(connectionPulse, new LayoutParams(dp(24), dp(24)));
+        addView(statusRow);
 
         search = new EditText(context);
         search.setSingleLine(true);
@@ -163,6 +170,15 @@ final class CameraGalleryView extends LinearLayout {
         updateControls();
     }
 
+    void addDeleteControls(Button delete,Consumer<List<String>> deletePhotos) {
+        deleteButton=delete;
+        delete.setOnClickListener(view->deletePhotos.accept(new ArrayList<>(selected)));
+        LayoutParams layout=new LayoutParams(-2,-2);
+        layout.setMarginStart(dp(SPACE));
+        selectionActions.addView(delete,2,layout);
+        updateControls();
+    }
+
     boolean endSelection() {
         if (!selecting || copying) {
             return false;
@@ -202,6 +218,10 @@ final class CameraGalleryView extends LinearLayout {
         cachedCardPaths = new ArrayList<>(downloaded);
         updateResults();
     }
+
+    void connectionState(ConnectionPulse.State state) { connectionPulse.state(state); }
+
+    void cameraActivity(boolean active) { connectionPulse.activity(active); }
 
     void setConnected() {
         connected = true;
@@ -328,9 +348,23 @@ final class CameraGalleryView extends LinearLayout {
             selectButton.setText(selecting ? "Done" : "Select");
             selectButton.setVisibility(copying ? GONE : VISIBLE);
             selectButton.setEnabled(canRequest());
-            copyButton.setText(selected.isEmpty() ? "Copy" : "Copy " + selected.size());
+            int jpegCount=0;
+            for(String path:selected) if(!CaptureRecovery.isRaw(path)) jpegCount++;
+            copyButton.setText(selected.isEmpty() ? "Copy" : jpegCount==selected.size()?"Copy "+jpegCount:"Copy JPEG "+jpegCount);
             copyButton.setVisibility(selecting && !copying ? VISIBLE : GONE);
-            copyButton.setEnabled(!selected.isEmpty() && canRequest());
+            copyButton.setEnabled(jpegCount>0 && canRequest());
+            if(deleteButton!=null) {
+                deleteButton.setText(selected.isEmpty()?"Delete":"Delete "+selected.size());
+                deleteButton.setVisibility(selecting && !copying ? VISIBLE : GONE);
+                deleteButton.setEnabled(!selected.isEmpty() && canRequest());
+            }
+            for(Button control:new Button[]{selectButton,copyButton,deleteButton}) {
+                if(control==null) continue;
+                LayoutParams layout=(LayoutParams)control.getLayoutParams();
+                layout.width=selecting && !copying?0:-2;
+                layout.weight=selecting && !copying?1f:0f;
+                control.setLayoutParams(layout);
+            }
             stopButton.setVisibility(copying ? VISIBLE : GONE);
         }
     }

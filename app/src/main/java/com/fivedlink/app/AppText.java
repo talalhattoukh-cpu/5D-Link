@@ -53,6 +53,10 @@ final class AppText {
             }
             return changed ? result.toString() : source;
         }
+        Matcher action = Pattern.compile("^(Copy JPEG|Copy|Delete) (\\d+)$").matcher(original);
+        if(action.matches()) return ui(context,action.group(1))+" "+action.group(2);
+        Matcher result = Pattern.compile("^(Deleted|Failed|Not processed): (\\d+)$").matcher(original);
+        if(result.matches()) return ui(context,result.group(1))+": "+result.group(2);
         Matcher count = Pattern.compile("^(\\d+) photos?$").matcher(original);
         if (count.matches()) return ui(context,"Photos") + ": " + count.group(1);
         Matcher subset = Pattern.compile("^(\\d+) of (\\d+) photos( copied)?$").matcher(original);

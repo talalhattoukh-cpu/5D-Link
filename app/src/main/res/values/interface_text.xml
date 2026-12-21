@@ -211,6 +211,19 @@
         <item>RAW preview saved as JPEG</item>
         <item>RAW saved to Download/5D Link</item>
         <item>Camera disconnected before the RAW could be saved</item>
+        <item>Language changes apply automatically after the current camera operation and file saves finish.</item>
+        <item>Applying language after the current operation…</item>
+        <item>Selected files</item>
+        <item>Delete selected files?</item>
+        <item>Permanently delete these files from the camera CF card? Phone copies will be kept. A RAW+JPEG pair is deleted only if both files are selected.</item>
+        <item>Delete selected</item>
+        <item>Deleting selected files…</item>
+        <item>Stopping after the current operation…</item>
+        <item>Deletion interrupted. Some selected files may already be deleted.</item>
+        <item>Deleted</item>
+        <item>Failed</item>
+        <item>Not processed</item>
+        <item>Copy JPEG</item>
         <item>f/2–f/4, if your lens supports it</item>
         <item>1/125 s or faster for a still subject</item>
         <item>100–400 in good daylight</item>
@@ -464,6 +477,19 @@
         <item>RAW preview saved as JPEG</item>
         <item>RAW saved to Download/5D Link</item>
         <item>Camera disconnected before the RAW could be saved</item>
+        <item>Language changes apply automatically after the current camera operation and file saves finish.</item>
+        <item>Applying language after the current operation…</item>
+        <item>Selected files</item>
+        <item>Delete selected files?</item>
+        <item>Permanently delete these files from the camera CF card? Phone copies will be kept. A RAW+JPEG pair is deleted only if both files are selected.</item>
+        <item>Delete selected</item>
+        <item>Deleting selected files…</item>
+        <item>Stopping after the current operation…</item>
+        <item>Deletion interrupted. Some selected files may already be deleted.</item>
+        <item>Deleted</item>
+        <item>Failed</item>
+        <item>Not processed</item>
+        <item>Copy JPEG</item>
         <item>f/2–f/4, if your lens supports it</item>
         <item>1/125 s or faster for a still subject</item>
         <item>100–400 in good daylight</item>

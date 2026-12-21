@@ -156,6 +156,13 @@ public final class MainActivity extends Activity {
     private ScrollView settingsPage;
     private QuickReferenceView guidePage;
     private String selectedTab = "Capture";
+    private volatile boolean languageRestartPending;
+    private final java.util.concurrent.atomic.AtomicInteger cameraWorkers = new java.util.concurrent.atomic.AtomicInteger();
+    private boolean languageRecreating;
+    private ConnectionPulse dashboardPulse;
+    private ConnectionPulse viewerPulse;
+    private final Runnable languageRestartCheck = this::maybeRestartForLanguage;
+    private final java.util.concurrent.atomic.AtomicReference<BatchDelete> batchDelete = new java.util.concurrent.atomic.AtomicReference<>();
     private Button languageButton;
     private Button conditionsButton;
     private Button photographerButton;
@@ -255,6 +262,17 @@ public final class MainActivity extends Activity {
             this.folder = folder;
             this.photographer = photographer;
         }
+    }
+
+    private static final class BatchDelete {
+        final int ticket;
+        final List<String> paths;
+        volatile boolean stopping;
+        boolean finishing;
+        int processed;
+        int deleted;
+        int failed;
+        BatchDelete(int ticket,List<String> paths) { this.ticket=ticket;this.paths=Collections.unmodifiableList(new ArrayList<>(paths)); }
     }
 
     private static final class RawSaveRequest {
@@ -386,6 +404,9 @@ public final class MainActivity extends Activity {
             registerReceiver(usbAttachmentReceiver, usbAttachments);
         }
         log("Android " + Build.VERSION.RELEASE + " · " + String.join(", ", Build.SUPPORTED_ABIS));
+        String restore=state==null?getIntent().getStringExtra("language_restart_tab"):state.getString("language_restart_tab");
+        getIntent().removeExtra("language_restart_tab");
+        if("Settings".equals(restore)||"Guide".equals(restore)) showUtilityPage(restore);
         log("Supported EOS 5D modes: 04A9:3101 PC Connect · 04A9:3102 Print/PTP");
     }
 
@@ -452,6 +473,10 @@ public final class MainActivity extends Activity {
         refreshProgress.setVisibility(View.GONE);
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(20), dp(20));
         progressParams.setMarginStart(dp(8));
+        dashboardPulse = new ConnectionPulse(this);
+        LinearLayout.LayoutParams pulseLayout=new LinearLayout.LayoutParams(dp(24),dp(24));
+        pulseLayout.setMarginStart(dp(SPACE));
+        connectionHeading.addView(dashboardPulse,pulseLayout);
         connectionHeading.addView(refreshProgress, progressParams);
         connectionCard.addView(connectionHeading);
         cameraCardSpace = label("", SMALL_TEXT, MUTED);
@@ -570,6 +595,9 @@ public final class MainActivity extends Activity {
                 this::selectGalleryPhoto, this::galleryThumbnail, this::queueVisibleThumbnails);
         cameraGallery.addCopyControls(button("Select", null), button("Copy", null),
                 button("Stop", v -> stopBatchCopy()), this::requestBatchCopy);
+        Button deleteSelected=button("Delete",null);
+        deleteSelected.setTextColor(RED);
+        cameraGallery.addDeleteControls(deleteSelected,this::confirmBatchDelete);
         cameraGallery.setBackgroundColor(BLACK);
         cameraGallery.setVisibility(View.GONE);
         root.addView(cameraGallery, new FrameLayout.LayoutParams(-1, -1));
@@ -611,7 +639,12 @@ public final class MainActivity extends Activity {
         connectionIndicator.setBackground(surface(GRAPHITE, BORDER, BUTTON_RADIUS));
         connectionIndicator.setPadding(dp(9), dp(5), dp(9), dp(5));
         connectionIndicator.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        connectionSlot.addView(connectionIndicator, new FrameLayout.LayoutParams(-2, -2, Gravity.END));
+        LinearLayout indicatorGroup=new LinearLayout(this);
+        indicatorGroup.setGravity(Gravity.CENTER_VERTICAL);
+        viewerPulse=new ConnectionPulse(this);
+        indicatorGroup.addView(viewerPulse,new LinearLayout.LayoutParams(dp(20),dp(24)));
+        indicatorGroup.addView(connectionIndicator,new LinearLayout.LayoutParams(-2,-2));
+        connectionSlot.addView(indicatorGroup,new FrameLayout.LayoutParams(-2,-2,Gravity.END));
         showConnectionState("Camera disconnected");
         FrameLayout.LayoutParams top = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         fullscreen.addView(monitorHeader, top);
@@ -687,7 +720,7 @@ public final class MainActivity extends Activity {
         addSection(language, label("English · Русский · العربية", BODY_TEXT, MUTED));
         languageButton = button("Language · " + AppLanguage.NAMES[java.util.Arrays.asList(AppLanguage.CODES).indexOf(AppLanguage.selected(this))], v -> showLanguageSettings());
         addSection(language, languageButton);
-        addSection(language, label("Language changes restart the screen when disconnected. If the camera is connected, reopen the app to apply the change.", SMALL_TEXT, MUTED));
+        addSection(language, label("Language changes apply automatically after the current camera operation and file saves finish.", SMALL_TEXT, MUTED));
         addSection(settings, language);
         addSection(settings, label("Choose what to include with your photographs.", BODY_TEXT, MUTED));
         LinearLayout location = card();
@@ -796,9 +829,46 @@ public final class MainActivity extends Activity {
                     AppLanguage.save(this, code);
                     languageButton.setText("Language · " + AppLanguage.NAMES[choice]);
                     dialog.dismiss();
-                    if (selectedDevice == null && permissionRequest == null && savingPhoto == null && batchCopy.get() == null) recreate();
-                    else Toast.makeText(this, AppText.ui(this,"Language saved. Reopen the app to apply it."), Toast.LENGTH_LONG).show();
+                    languageRestartPending=true;
+                    languageButton.setEnabled(false);
+                    Toast.makeText(this,AppText.ui(this,"Applying language after the current operation…"),Toast.LENGTH_SHORT).show();
+                    maybeRestartForLanguage();
                 }).setNegativeButton("Cancel", null).show();
+    }
+
+    private boolean shouldCloseForLanguage() {
+        return languageRestartPending && reviewRequested.get()==null && galleryRequest.get()==null
+                && rawSaveRequest.get()==null && batchCopy.get()==null && batchDelete.get()==null;
+    }
+
+    private void maybeRestartForLanguage() {
+        main.removeCallbacks(languageRestartCheck);
+        if (!languageRestartPending || destroyed || languageRecreating) return;
+        if (cameraWorkers.get()>0 || savingPhoto!=null || choosingDestination || loadingPhoto!=null
+                || batchCopy.get()!=null || batchDelete.get()!=null) {
+            main.postDelayed(languageRestartCheck,100);
+            return;
+        }
+        languageRecreating=true;
+        clearPermissionRequest();
+        selectedDevice=null;
+        showConnectionState("Camera disconnected");
+        getIntent().putExtra("language_restart_tab",selectedTab);
+        recreate();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if(languageRestartPending) state.putString("language_restart_tab",selectedTab);
+    }
+
+    private void cameraActivity(int ticket,boolean active) {
+        post(ticket,()-> {
+            dashboardPulse.activity(active);
+            viewerPulse.activity(active);
+            cameraGallery.cameraActivity(active);
+        });
     }
 
     private void chooseOrientation() {
@@ -1079,6 +1149,10 @@ public final class MainActivity extends Activity {
         connectionIndicator.setText(indicator);
         connectionIndicator.setContentDescription(message);
         boolean connecting = message.startsWith("Connecting");
+        ConnectionPulse.State pulseState=connected?ConnectionPulse.State.CONNECTED:connecting?ConnectionPulse.State.CONNECTING:ConnectionPulse.State.DISCONNECTED;
+        if(dashboardPulse!=null) dashboardPulse.state(pulseState);
+        if(viewerPulse!=null) viewerPulse.state(pulseState);
+        if(cameraGallery!=null) cameraGallery.connectionState(pulseState);
         dashboardConnection.setText(connected ? "EOS 5D connected" : message);
         disconnectButton.setText(connecting ? "Cancel" : "Disconnect");
         int color = connected ? GREEN : connecting ? WHITE : MUTED;
@@ -1122,6 +1196,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestReview(ReviewAction action) {
+        if(languageRestartPending) return;
         if (remoteShutterInProgress || !reviewRequested.compareAndSet(null, action)) {
             return;
         }
@@ -1144,6 +1219,7 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmRemoteShutter() {
+        if(languageRestartPending) return;
         if (!canRequestRemoteShutter()) {
             Toast.makeText(this, AppText.ui(this, "Wait for the current camera operation to finish"), Toast.LENGTH_SHORT).show();
             return;
@@ -1205,7 +1281,7 @@ public final class MainActivity extends Activity {
     }
 
     private void connectAttachedCamera() {
-        if (!foreground || selectedDevice != null) {
+        if (!foreground || selectedDevice != null || languageRestartPending) {
             return;
         }
         Map<String, UsbDevice> attached = usb.getDeviceList();
@@ -1229,7 +1305,7 @@ public final class MainActivity extends Activity {
     }
 
     private void connect(UsbDevice candidate) {
-        if (selectedDevice != null) {
+        if (selectedDevice != null || languageRestartPending) {
             return;
         }
         attemptedUsbDevices.add(candidate.getDeviceName());
@@ -1277,7 +1353,11 @@ public final class MainActivity extends Activity {
         int ticket = generation;
         updateStatus("Opening " + modeName(device) + " camera session");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        worker.execute(() -> runSession(ticket, device));
+        cameraWorkers.incrementAndGet();
+        worker.execute(() -> {
+            try { runSession(ticket,device); }
+            finally { cameraWorkers.decrementAndGet();main.post(this::maybeRestartForLanguage); }
+        });
     }
 
     private void runSession(int ticket, UsbDevice device) {
@@ -1309,8 +1389,8 @@ public final class MainActivity extends Activity {
             throw new IOException("Android could not open the authorized USB device");
         }
         postLog(ticket, "Android USB permission granted and device opened");
-        try (CameraSession camera = new CameraSession(connection, device.getProductId(),
-                getApplicationInfo().nativeLibraryDir, getFilesDir().getAbsolutePath(), message -> postLog(ticket, message))) {
+        try (CameraSession camera = openCameraSession(ticket,connection,device)) {
+            camera.setActivityListener(active -> cameraActivity(ticket,active));
             if (!isCurrent(ticket)) {
                 return;
             }
@@ -1328,6 +1408,14 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private CameraSession openCameraSession(int ticket,UsbDeviceConnection connection,UsbDevice device) throws IOException {
+        cameraActivity(ticket,true);
+        try {
+            return new CameraSession(connection,device.getProductId(),getApplicationInfo().nativeLibraryDir,
+                    getFilesDir().getAbsolutePath(),message->postLog(ticket,message));
+        } finally { cameraActivity(ticket,false); }
+    }
+
     private void reviewPtp(int ticket, CameraSession camera) {
         String reviewStatus = "Print/PTP · review only · use PC Connect to shoot";
         postStatus(ticket, "Print/PTP connected · checking storage");
@@ -1341,6 +1429,7 @@ public final class MainActivity extends Activity {
 
         Set<String> reportedFailures = new HashSet<>();
         while (isCurrent(ticket)) {
+            if (shouldCloseForLanguage()) return;
             serviceGalleryRequest(ticket, camera, reportedFailures);
             if (!isCurrent(ticket)) {
                 return;
@@ -1418,6 +1507,7 @@ public final class MainActivity extends Activity {
         boolean waitForEvents = true;
         boolean hasPreviewed = recoveredPhoto;
         while (isCurrent(ticket)) {
+            if (shouldCloseForLanguage() && !recovery.isPending()) return;
             if (waitForEvents) {
                 try {
                     String path = camera.waitForPhotoEvent(recovery.eventWait(SystemClock.elapsedRealtime(), EVENT_WAIT_MS));
@@ -1712,7 +1802,8 @@ public final class MainActivity extends Activity {
         List<String> needed = new ArrayList<>();
         if (cameraGallery != null && cameraGallery.isShown() && cameraGallery.canRequest()) {
             for (String path : paths) {
-                if (!path.equals(thumbnailInFlight.get()) && galleryThumbnail(path) == null
+                // Unopened RAW tiles stay labeled; do not download whole CR2s for grid thumbnails.
+                if (!CaptureRecovery.isRaw(path) && !path.equals(thumbnailInFlight.get()) && galleryThumbnail(path) == null
                         && !failedThumbnails.contains(path)) {
                     needed.add(path);
                 }
@@ -1722,7 +1813,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestGallery(GalleryAction action, String path) {
-        if (selectedDevice == null || !cameraGallery.canRequest()) {
+        if (languageRestartPending || selectedDevice == null || !cameraGallery.canRequest()) {
             return;
         }
         String message;
@@ -1753,10 +1844,13 @@ public final class MainActivity extends Activity {
         if (request == null) {
             RawSaveRequest raw = rawSaveRequest.getAndSet(null);
             BatchCopy batch = batchCopy.get();
+            BatchDelete deletion=batchDelete.get();
             if (raw != null) {
                 fetchRawForSave(ticket, camera, raw);
             } else if (batch != null) {
                 copyNextPhoto(ticket, camera, batch);
+            } else if(deletion!=null) {
+                deleteNextPhoto(ticket,camera,deletion);
             } else {
                 serviceThumbnail(ticket, camera);
             }
@@ -1782,8 +1876,7 @@ public final class MainActivity extends Activity {
             try {
                 String[] captures = camera.scanCaptures();
                 updateRawPaths(ticket, captures);
-                String[] paths = Arrays.stream(captures).filter(path -> !CaptureRecovery.isRaw(path))
-                        .toArray(String[]::new);
+                String[] paths = captures;
                 Arrays.sort(paths, Collections.reverseOrder());
                 post(ticket, () -> {
                     cameraGallery.showPaths(paths);
@@ -1797,7 +1890,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestBatchCopy(List<String> selected) {
-        if (selectedDevice == null || !cameraGallery.canRequest() || batchCopy.get() != null) {
+        if (languageRestartPending || selectedDevice == null || !cameraGallery.canRequest() || batchCopy.get() != null || batchDelete.get()!=null) {
             return;
         }
         if (Build.VERSION.SDK_INT >= 29) {
@@ -1815,7 +1908,7 @@ public final class MainActivity extends Activity {
     }
 
     private void startBatchCopy(List<String> selected, Uri folder) {
-        if (selectedDevice == null || !cameraGallery.canRequest()) {
+        if (languageRestartPending || selectedDevice == null || !cameraGallery.canRequest()) {
             return;
         }
         List<String> paths = new ArrayList<>();
@@ -1830,6 +1923,11 @@ public final class MainActivity extends Activity {
     }
 
     private void stopBatchCopy() {
+        BatchDelete deletion=batchDelete.get();
+        if(deletion!=null) {
+            deletion.stopping=true;
+            cameraGallery.showCopyProgress("Stopping after the current operation…");
+        }
         BatchCopy batch = batchCopy.get();
         if (batch != null) {
             batch.stopping = true;
@@ -2025,6 +2123,78 @@ public final class MainActivity extends Activity {
                 ? photo.cameraPath : null;
     }
 
+    private void confirmBatchDelete(List<String> selected) {
+        if(languageRestartPending || selectedDevice==null || !cameraGallery.canRequest()
+                || batchCopy.get()!=null || batchDelete.get()!=null) return;
+        List<String> paths=new ArrayList<>();
+        for(String path:new java.util.LinkedHashSet<>(selected)) {
+            String name=path.toLowerCase(Locale.ROOT);
+            if(cameraGallery.contains(path) && path.startsWith("/")
+                    && (name.endsWith(".jpg") || name.endsWith(".jpeg") || CaptureRecovery.isRaw(path))) paths.add(path);
+        }
+        if(paths.isEmpty()) return;
+        int ticket=generation;
+        new InterfaceDialog(this).setTitle("Delete selected files?")
+                .setMessage(AppText.ui(this,"Selected files")+": "+paths.size()+"\n\n"
+                        +AppText.ui(this,"Permanently delete these files from the camera CF card? Phone copies will be kept. A RAW+JPEG pair is deleted only if both files are selected.")
+                        +"\n\n"+String.join("\n",paths))
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Delete selected",(dialog,which)-> {
+                    if(!isCurrent(ticket) || languageRestartPending || selectedDevice==null || !cameraGallery.canRequest()
+                            || batchCopy.get()!=null) return;
+                    if(batchDelete.compareAndSet(null,new BatchDelete(ticket,paths))) {
+                        cameraGallery.pauseThumbnails();
+                        cameraGallery.showCopyProgress("Deleting selected files…");
+                        updateHistoryControls();
+                    }
+                }).show();
+    }
+
+    private void deleteNextPhoto(int ticket,CameraSession camera,BatchDelete batch) {
+        if(batch.ticket!=ticket || !isCurrent(ticket) || batch.finishing) return;
+        if(!batch.stopping && batch.processed<batch.paths.size()) {
+            String path=batch.paths.get(batch.processed);
+            try {
+                camera.deleteCameraFile(path);
+                batch.deleted++;
+                post(ticket,()->cardPhotoDeleted(path,true));
+            } catch(IOException failure) {
+                batch.failed++;
+                postLog(ticket,"Could not delete "+path+": "+failure.getMessage());
+                String message=String.valueOf(failure.getMessage());
+                if(message.contains("(-52)") || message.contains("No such device")) {
+                    batch.stopping=true;
+                    batch.finishing=true;
+                    post(ticket,()->finishSession("Camera disconnected during deletion"));
+                    return;
+                }
+            }
+            batch.processed++;
+        }
+        if(batch.stopping || batch.processed==batch.paths.size()) {
+            batch.finishing=true;
+            String[] remaining=null;
+            try { remaining=camera.scanCaptures();updateRawPaths(ticket,remaining); }
+            catch(IOException failure) { postLog(ticket,"Could not refresh card after deletion: "+failure.getMessage()); }
+            String[] refreshed=remaining;
+            String result=String.format(Locale.ROOT,"Deleted: %d · Failed: %d · Not processed: %d",
+                    batch.deleted,batch.failed,batch.paths.size()-batch.processed);
+            post(ticket,()-> {
+                if(batchDelete.compareAndSet(batch,null)) {
+                    if(refreshed!=null) cameraGallery.showPaths(refreshed);
+                    cameraGallery.finishCopy(result);
+                    updateHistoryControls();
+                    log(result);
+                    Toast.makeText(this,AppText.ui(this,result),Toast.LENGTH_LONG).show();
+                    maybeRestartForLanguage();
+                }
+            });
+        } else {
+            String progress="Deleting selected files… · "+batch.processed+" / "+batch.paths.size();
+            post(ticket,()-> { if(batchDelete.get()==batch) cameraGallery.showCopyProgress(progress); });
+        }
+    }
+
     private void confirmCardDelete() {
         String path = deletableCameraPath();
         if (path == null || !cameraGallery.canRequest() || loadingPhoto != null || cardOpenRequested) {
@@ -2047,7 +2217,9 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    private void cardPhotoDeleted(String path) {
+    private void cardPhotoDeleted(String path) { cardPhotoDeleted(path,false); }
+
+    private void cardPhotoDeleted(String path,boolean batch) {
         int index = cameraGallery.reviewOrder(filteredReview).indexOf(path);
         cameraGallery.removeFile(path);
         if (CaptureRecovery.isRaw(path)) {
@@ -2099,13 +2271,13 @@ public final class MainActivity extends Activity {
             renderLatestCapture(remaining);
         }
         updateRecentGallery();
-        finishGalleryRequest(null);
+        if(!batch) finishGalleryRequest(null);
         log("Deleted camera file from card: " + path);
-        Toast.makeText(this, AppText.ui(this, "File deleted from CF card"), Toast.LENGTH_SHORT).show();
+        if(!batch) Toast.makeText(this, AppText.ui(this, "File deleted from CF card"), Toast.LENGTH_SHORT).show();
         if (deletedDisplayedPhoto) {
             cardReviewPath = null;
         }
-        if (deletedDisplayedPhoto && fullscreen.isShown()) {
+        if (!batch && deletedDisplayedPhoto && fullscreen.isShown()) {
             showGallery();
             List<String> remainingOrder = cameraGallery.reviewOrder(filteredReview);
             if (!remainingOrder.isEmpty()) {
@@ -2515,7 +2687,7 @@ public final class MainActivity extends Activity {
 
     private void saveDisplayedPhoto(SaveFormat format) {
         PreviewPhoto photo = displayedPhoto;
-        if (photo == null || savingPhoto != null || (format == SaveFormat.RAW ? photo.rawSaved : jpegSavedWithCurrentAttribution(photo))) {
+        if (languageRestartPending || photo == null || savingPhoto != null || (format == SaveFormat.RAW ? photo.rawSaved : jpegSavedWithCurrentAttribution(photo))) {
             return;
         }
         String path = rawCameraPath(photo);
@@ -2777,6 +2949,11 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this, AppText.ui(this, "Copy interrupted · completed copies stay on your phone"), Toast.LENGTH_SHORT).show();
             }
         }
+        BatchDelete deletion=batchDelete.getAndSet(null);
+        if(deletion!=null) {
+            deletion.stopping=true;
+            if(!destroyed) Toast.makeText(this,AppText.ui(this,"Deletion interrupted. Some selected files may already be deleted."),Toast.LENGTH_LONG).show();
+        }
         rawSaveRequest.set(null);
         rawPathsByStem.clear();
         if (waitingForRaw) {
@@ -2885,7 +3062,7 @@ public final class MainActivity extends Activity {
     }
 
     private String galleryKey(PreviewPhoto photo) {
-        if (!photo.rawPreview && photo.cameraPath != null && photo.cameraSession == generation) {
+        if (photo.cameraPath != null && photo.cameraSession == generation) {
             return photo.cameraPath;
         }
         return photo.file.getName() + "/" + photo.name;
@@ -3292,6 +3469,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
+        main.removeCallbacks(languageRestartCheck);
         dashboardBackdropShade.animate().cancel();
         captureLocation.close();
         captureWeather.close();
